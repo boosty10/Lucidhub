@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title LucidHub
+title Jflo Hub
 cd /d "%~dp0"
 
 rem Already running (e.g. the desktop shortcut was clicked twice)? Just open the dashboard.
@@ -26,12 +26,12 @@ echo Building the dashboard...
 call npm run build --silent || goto :fail
 
 rem Opens the dashboard in your browser once the hub is up. Game servers set to
-rem "start with LucidHub" (Poker Night...) start too, and stop when this window closes.
+rem "start with Jflo Hub" (Poker Night...) start too, and stop when this window closes.
 set OPEN_DASHBOARD=1
 node --disable-warning=ExperimentalWarning src\server\index.ts
 
 echo.
-echo LucidHub stopped. You can close this window.
+echo Jflo Hub stopped. You can close this window.
 pause
 exit /b 0
 

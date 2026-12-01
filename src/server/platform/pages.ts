@@ -34,11 +34,11 @@ export function platformHtml(name: string) {
   return readFileSync(resolve(ROOT, "src/platform/public", name), "utf8");
 }
 
-function page(title: string, body: string, _theme: "duck" | "lucid") {
+function page(title: string, body: string, _theme: "duck" | "jflo") {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/platform/theme.css"><link rel="stylesheet" href="/platform/play.css"></head><body>${body}</body></html>`;
 }
 
-export function renderLogin(opts: { error?: string; next: string; theme: "duck" | "lucid"; title?: string; lede?: string }) {
+export function renderLogin(opts: { error?: string; next: string; theme: "duck" | "jflo"; title?: string; lede?: string }) {
   const message = opts.error ? ERRORS[opts.error] || "Something went wrong signing in." : "";
   const next = encodeURIComponent(opts.next);
   const dev = config.devFakeLogin
@@ -76,7 +76,7 @@ export function renderDirectory() {
     .join("");
   const body = `<div class="watermark">DUCK</div><header class="topbar"><a class="brand" href="/play"><span class="crown">♛</span> Duck <b>Race</b></a><nav><a href="/ducks/lobby">Lobby</a><a class="active" href="/play">Games</a><a href="/ducks">Play</a><a href="/ducks/leaderboard">Leaderboard</a><a href="/ducks/champions">Champions</a></nav><div class="bar-right"><a class="join" href="https://discord.com" target="_blank" rel="noreferrer">JOIN DISCORD ↗</a></div></header>
     <div class="wrap"><div class="kicker"><i></i> DUCK RACE HUB</div><h1>More than <span>games.</span></h1><p class="sub">One login. A live lobby. A shared-seed race. Pick a game and take a seat.</p><div class="cards">${cards || "<p>No games are listed yet.</p>"}</div></div>`;
-  return page("Games — LucidHub", body, "lucid");
+  return page("Games — Jflo Hub", body, "jflo");
 }
 
 export function renderProfile() {
@@ -96,7 +96,7 @@ export function renderProfile() {
         document.getElementById("status").textContent = res.ok ? "Saved." : "Could not save.";
       };
     </script>`;
-  return page("Profile — LucidHub", body, "lucid");
+  return page("Profile — Jflo Hub", body, "jflo");
 }
 
 export function renderDenied(prefix: string) {
@@ -106,11 +106,11 @@ export function renderDenied(prefix: string) {
 
 export function renderGenericHome(game: GameModule) {
   const path = publicPath(game);
-  const body = `<div class="wrap"><header class="top"><a class="brand" href="/play">Lucid<b>Hub</b></a><nav><a href="${path}">${escapeText(game.manifest.homeLabel || "Play")}</a><a href="${path}/lobby">Lobby</a><a href="/play">Games</a></nav></header>
+  const body = `<div class="wrap"><header class="top"><a class="brand" href="/play">Jflo <b>Hub</b></a><nav><a href="${path}">${escapeText(game.manifest.homeLabel || "Play")}</a><a href="${path}/lobby">Lobby</a><a href="/play">Games</a></nav></header>
     <h1>${game.manifest.icon} ${escapeText(game.manifest.name)}</h1>
     <p class="muted">${escapeText(game.manifest.description)}</p>
     <p><a class="primary" href="${path}/lobby">Enter lobby</a></p></div>`;
-  return page(game.manifest.name, body, "lucid");
+  return page(game.manifest.name, body, "jflo");
 }
 
 export function renderGenericLobby(game: GameModule) {
@@ -143,7 +143,7 @@ export function renderGenericLobby(game: GameModule) {
       connectLobby(ctx.game.id, () => load());
       load();
     </script>`;
-  return page(game.manifest.name + " lobby", body, "lucid");
+  return page(game.manifest.name + " lobby", body, "jflo");
 }
 
 export function renderGenericRun(game: GameModule) {
@@ -158,7 +158,7 @@ export function renderGenericRun(game: GameModule) {
       document.getElementById("seed").innerHTML = "Seed <code>" + escapeHtml(run.seed) + "</code>";
       document.getElementById("names").innerHTML = (run.names || []).map((name) => "<li>" + escapeHtml(name) + "</li>").join("");
     </script></div>`;
-  return page(game.manifest.name, body, "lucid");
+  return page(game.manifest.name, body, "jflo");
 }
 
 function escapeText(value: string) {

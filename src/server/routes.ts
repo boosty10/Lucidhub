@@ -298,7 +298,7 @@ export function registerRoutes(app: FastifyInstance, bot: Bot, servers: ProcessM
     const channelId = req.body?.channelId;
     if (!channelId || !SNOWFLAKE.test(channelId)) return reply.code(400).send({ error: "Pick a channel" });
     try {
-      await bot.post(channelId, "👋 LucidHub is plugged in. Winners get announced right here.");
+      await bot.post(channelId, "👋 Jflo Hub is plugged in. Winners get announced right here.");
     } catch (err) {
       return reply.code(400).send({ error: (err as Error).message });
     }

@@ -177,7 +177,7 @@ export function writeGameEnv(id: number): { path: string; created: boolean } {
     const i = lines.findIndex((l) => new RegExp(`^\\s*${key}\\s*=`).test(l));
     if (i >= 0) lines[i] = `${key}=${value}`;
     else {
-      if (!headerAdded) lines.push("", "# LucidHub connection (written by LucidHub)");
+      if (!headerAdded) lines.push("", "# Jflo Hub connection (written by Jflo Hub)");
       headerAdded = true;
       lines.push(`${key}=${value}`);
     }

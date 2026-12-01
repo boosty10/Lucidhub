@@ -155,7 +155,7 @@ describe("duck race hub features", () => {
     expect(file.body.length).toBeGreaterThan(100);
     const listed = await app.inject({ method: "GET", url: "/api/play/admin/backups", cookies: { hub_sid: host } });
     expect((listed.json() as { backups: { id: number }[] }).backups.some((row) => row.id === made.id)).toBe(true);
-    expect(existsSync("/tmp/lucidhub-backups")).toBe(true);
+    expect(existsSync("/tmp/jflohub-backups")).toBe(true);
 
     const maya = await login("1002");
     expect((await post(host, "/api/play/admin/staff", { id: "1002", role: "mod" })).statusCode).toBe(200);
