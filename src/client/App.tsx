@@ -16,7 +16,7 @@ const LOGIN_ERRORS: Record<string, string> = {
   not_configured: "Discord login isn't set up yet — fill in DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET (see SETUP.md).",
 };
 
-type MeState = { status: "loading" } | { status: "signedOut" } | { status: "signedIn"; admin: AdminInfo };
+type MeState = { status: "loading" } | { status: "signedOut" } | { status: "player"; name: string } | { status: "signedIn"; admin: AdminInfo };
 
 export function App() {
   const [me, setMe] = useState<MeState>({ status: "loading" });
@@ -28,16 +28,56 @@ export function App() {
 
   useEffect(() => {
     fetch("/api/me")
-      .then(async (r) => (r.ok ? setMe({ status: "signedIn", admin: await r.json() }) : setMe({ status: "signedOut" })))
+      .then(async (r) => {
+        if (r.ok) {
+          setMe({ status: "signedIn", admin: await r.json() });
+          return;
+        }
+        const play = await fetch("/api/play/me");
+        if (play.ok) {
+          const body = (await play.json()) as { displayName?: string };
+          setMe({ status: "player", name: body.displayName || "Player" });
+          return;
+        }
+        setMe({ status: "signedOut" });
+      })
       .catch(() => setMe({ status: "signedOut" }));
   }, []);
 
   if (me.status === "loading") return <div className="center muted">Loading…</div>;
+  if (me.status === "player") return <PlayerHome name={me.name} onLogout={() => setMe({ status: "signedOut" })} />;
   if (me.status === "signedOut") return <Login error={error} />;
   return (
     <HubProvider>
       <Shell admin={me.admin} onLogout={() => setMe({ status: "signedOut" })} />
     </HubProvider>
+  );
+}
+
+function PlayerHome({ name, onLogout }: { name: string; onLogout: () => void }) {
+  const logout = async () => {
+    await fetch("/auth/logout", { method: "POST" });
+    onLogout();
+  };
+  return (
+    <main className="center login-page">
+      <div className="card login">
+        <div className="logo" aria-hidden="true" />
+        <h1>
+          Lucid<b>Hub</b>
+        </h1>
+        <p className="muted">Signed in as {name}. The dashboard is for admins. Your games are one click away.</p>
+        <a className="btn primary" href="/ducks">
+          Duck Race
+        </a>
+        <a className="btn ghost" href="/play" style={{ width: "100%", marginTop: 8 }}>
+          All games
+        </a>
+        <button className="link" onClick={logout}>
+          Sign out
+        </button>
+      </div>
+    </main>
   );
 }
 
@@ -49,23 +89,24 @@ function Login({ error }: { error: string | null }) {
         <h1>
           Lucid<b>Hub</b>
         </h1>
-        <p className="muted">Run the events. Stack the prizes. The bot pays out (probably faster than you).</p>
+        <p className="muted">Run the events. Stack the prizes. Or hop into a game — one Discord login covers both.</p>
         {error && <p className="error">{error}</p>}
         <a className="btn discord" href="/auth/discord">
           Sign in with Discord
         </a>
-        <p className="fine">Admins only.</p>
+        <p className="fine">Admins land on the dashboard. Everyone else goes to the games.</p>
       </div>
     </main>
   );
 }
 
-const NAV: { page: Page; href: string; label: string; icon: string }[] = [
+const NAV: { page: Page | "ducks"; href: string; label: string; icon: string }[] = [
   { page: "overview", href: "#/", label: "Overview", icon: "◎" },
   { page: "events", href: "#/events", label: "Events", icon: "▦" },
   { page: "prizes", href: "#/prizes", label: "Prizes", icon: "◆" },
   { page: "awards", href: "#/awards", label: "Deliveries", icon: "✉" },
   { page: "games", href: "#/games", label: "Games", icon: "♞" },
+  { page: "ducks", href: "/ducks", label: "Duck Race", icon: "🦆" },
   { page: "settings", href: "#/settings", label: "Settings", icon: "⚙" },
 ];
 

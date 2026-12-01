@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>My Duck — LucidHub</title>
+  <link rel="stylesheet" href="/platform/ducks.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="top" id="header"></header>
+    <div class="eyebrow">Your look</div>
+    <h1>My Duck</h1>
+    <p class="hint">This is how you’ll appear in the lobby and in the race. One duck per Discord account, saved on the server.</p>
+    <p id="blocked" class="error" hidden></p>
+    <div class="layout">
+      <section class="panel preview-wrap">
+        <canvas id="preview" width="360" height="260" aria-label="Live duck preview"></canvas>
+        <div class="eyebrow" id="colorName">Sunshine</div>
+      </section>
+      <section class="panel">
+        <label for="displayName">Race name</label>
+        <input id="displayName" maxlength="24" aria-label="Race name">
+        <h3>Color</h3>
+        <div class="palette" id="palette"></div>
+        <label for="accessory">Accessory</label>
+        <select id="accessory"></select>
+        <div class="actions">
+          <button class="primary" id="save">Save look</button>
+          <a class="secondary" id="lobbyLink" href="/ducks/lobby">Join lobby</a>
+        </div>
+        <p id="status" class="hint" style="margin-top:12px"></p>
+      </section>
+    </div>
+  </div>
+  <script src="/platform/duck.js"></script>
+  <script type="module">
+    import { header, bindLogout, api, context } from "/platform/hub-ui.js";
+    const art = window.DuckArt;
+    const ctx = await context();
+    const base = "/api/play/" + ctx.game.id;
+    document.getElementById("lobbyLink").href = ctx.prefix + "/lobby";
+    let me = null;
+    let look = { colorId: "sunshine", accessoryId: "none" };
+    function renderPreview() {
+      art.paintDuck(document.getElementById("preview"), look, 1.7);
+      const color = art.PALETTE.find((c) => c.id === look.colorId);
+      document.getElementById("colorName").textContent = color ? color.name : "";
+    }
+    function apply(fillName) {
+      if (fillName) document.getElementById("displayName").value = me.displayName;
+      document.getElementById("accessory").value = look.accessoryId;
+      document.querySelectorAll(".swatch").forEach((b) => b.classList.toggle("active", b.dataset.color === look.colorId));
+      renderPreview();
+    }
+    const res = await api(base + "/me");
+    me = await res.json();
+    if (!me || me.error) { location.href = ctx.prefix; throw new Error("auth"); }
+    document.getElementById("header").innerHTML = header(me, "duck", ctx);
+    bindLogout();
+    if (me.blocked && me.blocked.length) {
+      const el = document.getElementById("blocked");
+      el.hidden = false;
+      el.textContent = "Your account is flagged, so you are watching as a spectator until a member of staff approves you. You are not in the racing field, and nobody is banned on Discord.";
+    }
+    look = { colorId: me.colorId, accessoryId: me.accessoryId };
+    const pal = document.getElementById("palette");
+    pal.innerHTML = art.PALETTE.map((c) =>
+      `<button type="button" class="swatch" data-color="${c.id}" style="--swatch:${c.body}" title="${c.name}" aria-label="${c.name}"></button>`
+    ).join("") + '<button type="button" class="secondary" data-color="random">Random</button>';
+    document.getElementById("accessory").innerHTML = art.ACCESSORIES.map(([id, label]) => `<option value="${id}">${label}</option>`).join("");
+    pal.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-color]");
+      if (!btn) return;
+      look.colorId = btn.dataset.color === "random" ? art.PALETTE[Math.floor(Math.random() * art.PALETTE.length)].id : btn.dataset.color;
+      apply();
+    });
+    document.getElementById("accessory").addEventListener("change", (e) => {
+      look.accessoryId = e.target.value;
+      apply();
+    });
+    apply(true);
+    document.getElementById("save").onclick = async () => {
+      const body = { displayName: document.getElementById("displayName").value, colorId: look.colorId, accessoryId: look.accessoryId };
+      const saveRes = await api(base + "/me", { method: "POST", body: JSON.stringify(body) });
+      me = await saveRes.json();
+      look = { colorId: me.colorId, accessoryId: me.accessoryId };
+      apply(true);
+      document.getElementById("status").textContent = "Saved. This look will travel with you into the lobby and the race.";
+    };
+  </script>
+</body>
+</html>

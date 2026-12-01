@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Race — Duck Race</title>
+  <link rel="stylesheet" href="/platform/ducks.css">
+</head>
+<body>
+  <div class="race-top">
+    <a class="secondary" id="back" href="/ducks/lobby">‹ Back to lobby</a>
+    <div class="eyebrow">Live race · every screen shares the same seed</div>
+    <span id="staffBar" hidden>
+      <button type="button" class="secondary" data-action="pause" id="pauseBtn">Pause</button>
+      <button type="button" class="secondary" data-action="stop">Stop</button>
+    </span>
+  </div>
+  <iframe id="gameFrame" title="Knockout Duck Race"></iframe>
+  <script type="module">
+    import { api, connectLobby, context } from "/platform/hub-ui.js";
+    const ctx = await context();
+    const base = "/api/play/" + ctx.game.id;
+    document.getElementById("back").href = ctx.prefix + "/lobby";
+    const id = location.pathname.split("/").filter(Boolean).pop();
+    let posted = false;
+    const me = await (await api(base + "/me")).json();
+    if (me && me.isAdmin) document.getElementById("staffBar").hidden = false;
+    function apiGame() {
+      const frame = document.getElementById("gameFrame");
+      return frame.contentWindow && frame.contentWindow.__duckRace;
+    }
+    async function boot() {
+      const race = await api(base + "/run/" + id).then((r) => (r.ok ? r.json() : null));
+      if (!race) { location.href = ctx.prefix + "/lobby"; return; }
+      const frame = document.getElementById("gameFrame");
+      const gq = new URLSearchParams({ hub: "1" });
+      if (new URLSearchParams(location.search).get("fast") === "1") gq.set("fast", "1");
+      const startLoad = () => {
+        const start = performance.now();
+        const tick = () => {
+          const game = apiGame();
+          if (game && game.loadHubRace) {
+            try {
+              game.setMuted(true);
+              game.loadHubRace(race);
+              if (race.paused) game.setPaused(true);
+              pollResults();
+            } catch (err) {
+              console.error("loadHubRace failed", err);
+            }
+            return;
+          }
+          if (performance.now() - start > 12000) return;
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      };
+      frame.addEventListener("load", startLoad);
+      frame.src = "/ducks/game/index.html?" + gq.toString();
+    }
+    async function pollResults() {
+      const game = apiGame();
+      if (!game) return;
+      const st = game.getState && game.getState();
+      if (st && st.champion && !posted) {
+        posted = true;
+        await api(base + "/run/" + id + "/results", {
+          method: "POST",
+          body: JSON.stringify({ champion: st.champion, results: st.results || st.standings || [] }),
+        });
+      }
+      if (!posted) setTimeout(pollResults, 800);
+    }
+    document.getElementById("staffBar").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-action]");
+      if (!btn) return;
+      let action = btn.dataset.action;
+      if (action === "pause") {
+        const game = apiGame();
+        const paused = game && game.getState && game.getState().paused;
+        action = paused ? "resume" : "pause";
+      }
+      await api(base + "/admin/run", { method: "POST", body: JSON.stringify({ action }) });
+    });
+    connectLobby(ctx.game.id, (msg) => {
+      const game = apiGame();
+      if (msg.type === "race_control" && game) {
+        if (msg.action === "pause") game.setPaused(true);
+        if (msg.action === "resume") game.setPaused(false);
+        if (msg.action === "stop") location.href = ctx.prefix + "/lobby";
+        if (msg.action === "restart") location.reload();
+        const pauseBtn = document.getElementById("pauseBtn");
+        if (pauseBtn && (msg.action === "pause" || msg.action === "resume")) pauseBtn.textContent = msg.action === "pause" ? "Resume" : "Pause";
+      }
+    });
+    boot();
+  </script>
+</body>
+</html>

@@ -14,13 +14,14 @@ export function GamesPage() {
 
   return (
     <>
-      <PageHeader title="Games" sub="Every game site plugs into LucidHub with a shared secret. LucidHub can also run each game's server for you — start it with the hub and forget about it.">
+      <PageHeader title="Games" sub="Connected game sites plug in with a shared secret. Games hosted on the hub, starting with Duck Race, share this login and live under Play.">
         {!adding && (
           <button className="btn primary" onClick={() => setAdding(true)}>
             + Connect a game
           </button>
         )}
       </PageHeader>
+      <HostedGames />
       {adding && (
         <AddGame
           onDone={() => {
@@ -37,6 +38,36 @@ export function GamesPage() {
         ))
       )}
     </>
+  );
+}
+
+function HostedGames() {
+  const [games, setGames] = useState<{ id: string; name: string; icon: string; path: string; description: string; skeleton?: boolean }[]>([]);
+  useEffect(() => {
+    fetch("/api/play/games")
+      .then((r) => (r.ok ? r.json() : { games: [] }))
+      .then((body: { games?: { id: string; name: string; icon: string; path: string; description: string; skeleton?: boolean }[] }) => setGames(body.games ?? []))
+      .catch(() => setGames([]));
+  }, []);
+  if (!games.length) return null;
+  return (
+    <section className="card">
+      <h3>Hosted on LucidHub</h3>
+      <p className="muted">These run inside the hub. Lobbies, looks, and results stay here. Removing a player never bans them on Discord.</p>
+      <ul className="list">
+        {games.map((game) => (
+          <li key={game.id}>
+            <a href={game.path}>
+              {game.icon} {game.name}
+            </a>
+            <span className="muted">{game.description}</span>
+          </li>
+        ))}
+        <li>
+          <a href="/play">All hosted games</a>
+        </li>
+      </ul>
+    </section>
   );
 }
 

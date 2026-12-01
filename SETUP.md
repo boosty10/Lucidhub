@@ -100,11 +100,21 @@ prints a `hub_sid=...` line. Add `800000000000000001` to `ADMIN_DISCORD_IDS`, re
 http://localhost:3100, press F12, run `document.cookie = "hub_sid=...; path=/"` in the Console, and
 reload. Without a bot token the dashboard works, but prizes wait in the queue.
 
+## Hosted games
+
+Duck Race is the first game that runs *inside* the hub, at `/ducks`. Connected sites such as Poker Night are unchanged: they still plug in through `INTEGRATION.md`.
+
+Everyone signs in with the same Discord button. `ADMIN_DISCORD_IDS` still decides who can open the dashboard. The hosted-game owner (`OWNER_DISCORD_ID`, or the first admin id) can add admins and mods for the lobbies. Mods can lock a lobby and remove a player from it. They cannot start a race, change settings, or manage staff. Removing a player only drops them from that lobby. It never bans or kicks them on Discord.
+
+Set `IP_HASH_SALT` before you share the site. The hub stores a salted HMAC of each client IP, plus a signed device cookie, and can require a minimum Discord account age (`ACCOUNT_MIN_AGE_DAYS`, default 30). Set `TRUST_PROXY=1` only when a reverse proxy you trust sets `X-Forwarded-For`. Leave `DEV_FAKE_LOGIN` unset on any machine other people can reach.
+
+New hosted games go in `games/<id>/`. See `docs/ADDING_A_GAME.md`.
+
 ## For development
 
 ```
 npm run dev     # hub + live-reloading dashboard at http://localhost:5174
-npm test        # award engine, delivery, signing and API tests
+npm test        # award engine, delivery, signing, and hosted-game tests
 ```
 
-Adding another game (chess, …): see `INTEGRATION.md`.
+Adding a game site that runs separately (chess, …): see `INTEGRATION.md`.

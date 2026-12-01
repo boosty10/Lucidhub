@@ -28,10 +28,26 @@ export const config = {
     botToken: env("DISCORD_BOT_TOKEN", ""),
   },
   adminDiscordIds: new Set(env("ADMIN_DISCORD_IDS", "").split(",").map((s) => s.trim()).filter(Boolean)),
+  /** First hosted-game owner. Empty falls back to the first ADMIN_DISCORD_IDS entry. */
+  ownerDiscordId: env("OWNER_DISCORD_ID", ""),
   sessionDays: Number(env("SESSION_DAYS", "30")),
   keepAwake: env("KEEP_AWAKE", "true") === "true",
   dbPath: dbPath === ":memory:" ? dbPath : resolve(ROOT, dbPath),
   distDir: resolve(ROOT, "dist"),
+  /** Salt for IP HMACs and the device cookie. Empty generates a salt stored in the database. */
+  ipHashSalt: env("IP_HASH_SALT", ""),
+  accountMinAgeDays: Number(env("ACCOUNT_MIN_AGE_DAYS", "30")),
+  /** When true, the client IP is taken from X-Forwarded-For. Enable only behind a trusted proxy. */
+  trustProxy: ["1", "true"].includes(env("TRUST_PROXY", "false")),
+  loginRateLimit: Number(env("LOGIN_RATE_LIMIT", "10")),
+  loginRateWindowMs: Number(env("LOGIN_RATE_WINDOW_MS", "60000")),
+  /** Local preview accounts. Never enable on a public host. */
+  devFakeLogin: env("DEV_FAKE_LOGIN", "") === "1",
+  discordGuildId: env("DISCORD_GUILD_ID", ""),
+  discordMinGuildDays: Number(env("DISCORD_MIN_GUILD_DAYS", "0")),
+  requireVerifiedEmail: env("REQUIRE_VERIFIED_EMAIL", "") === "1",
+  /** Optional hook. Off by default, and it does not call a paid VPN API. */
+  vpnCheck: env("VPN_CHECK", "") === "1",
 };
 
 export const discordLoginConfigured = Boolean(config.discord.clientId && config.discord.clientSecret);
