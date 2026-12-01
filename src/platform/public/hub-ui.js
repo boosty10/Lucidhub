@@ -52,22 +52,25 @@ export function escapeHtml(value) {
 }
 
 export function header(me, active, ctx) {
-  const prefix = ctx.prefix;
-  const staff = me && (me.isStaff || me.role && me.role !== "player");
-  const home = ctx.game?.homeLabel || "Play";
-  const admin = staff ? `<a href="${prefix}/admin"${active === "admin" ? ' class="active"' : ""}>Admin</a>` : "";
-  const hub = me && me.isHubAdmin ? `<a href="/">Dashboard</a>` : "";
-  return `<div class="brand lucid-mark"><a href="/play">Lucid<b>Hub</b></a><span class="brand-div">/</span><a href="${prefix}">${escapeHtml(ctx.game?.name || "Play")}</a></div>
+  const prefix = ctx.prefix || "/ducks";
+  const staff = me && (me.isStaff || (me.role && me.role !== "player"));
+  const item = (href, id, label) => `<a href="${href}"${active === id ? ' class="active"' : ""}>${label}</a>`;
+  const admin = staff ? item(`${prefix}/admin`, "admin", "Admin") : "";
+  const who = me
+    ? `<span class="who"><img src="${escapeHtml(me.avatar)}" alt="">${escapeHtml(me.displayName)}</span><button type="button" class="signout" id="logout">Sign out</button>`
+    : "";
+  return `<a class="brand" href="${prefix}"><span class="crown" aria-hidden="true">♛</span><span>Duck <b>Race</b></span></a>
     <nav>
-      <a href="${prefix}"${active === "duck" || active === "home" ? ' class="active"' : ""}>${escapeHtml(home)}</a>
-      <a href="${prefix}/lobby"${active === "lobby" ? ' class="active"' : ""}>Lobby</a>
-      <a href="/play"${active === "games" ? ' class="active"' : ""}>Games</a>
-      <a href="/play/profile"${active === "profile" ? ' class="active"' : ""}>Profile</a>
+      ${item(`${prefix}/lobby`, "lobby", "Lobby")}
+      ${item(prefix, "duck", "Play")}
+      ${item(`${prefix}/leaderboard`, "board", "Leaderboard")}
+      ${item(`${prefix}/champions`, "champs", "Champions")}
       ${admin}
-      ${hub}
-      ${me ? `<span class="who"><img src="${escapeHtml(me.avatar)}" alt="">${escapeHtml(me.displayName)}</span>
-        <button type="button" class="link" id="logout">Sign out</button>` : ""}
-    </nav>`;
+    </nav>
+    <div class="bar-right">
+      <a class="join" href="https://discord.com" target="_blank" rel="noreferrer">JOIN DISCORD ↗</a>
+      ${who}
+    </div>`;
 }
 
 export async function bindLogout() {

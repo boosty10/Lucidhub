@@ -53,6 +53,7 @@ interface Diff {
 const lobbies = new Map<string, Map<string, Presence>>();
 const metas = new Map<string, LobbyMeta>();
 const runs = new Map<string, RunRecord | null>();
+const runsById = new Map<string, RunRecord>();
 const kicked = new Map<string, Set<string>>();
 const bots = new Map<string, Map<string, BotPlayer>>();
 const sockets = new Map<string, Map<string, Set<WebSocket>>>();
@@ -285,24 +286,49 @@ export function currentRun(gameId: string): RunRecord | null {
   return runs.get(gameId) ?? null;
 }
 
-export function startRun(gameId: string, actor: AuditActor): RunRecord | { error: string; status: number } {
+export function findRun(gameId: string, id: string): RunRecord | null {
+  const live = runs.get(gameId);
+  if (live?.id === id) return live;
+  const stored = runsById.get(id);
+  return stored ?? null;
+}
+
+export function startRoster(
+  gameId: string,
+  actor: AuditActor,
+  players: RunPlayer[],
+  opts: { casual?: boolean; roomCode?: string | null; settings?: import("./types.ts").SettingValues; announce?: boolean } = {},
+): RunRecord | { error: string; status: number } {
   const mod = getModule(gameId);
   if (!mod) return { error: "unknown_game", status: 404 };
-  const players = raceRoster(gameId);
   if (players.length < mod.manifest.minPlayers) return { error: "need_two", status: 400 };
-  const settings = getGameSettings(gameId, mod.manifest.settings);
+  const settings = opts.settings ?? getGameSettings(gameId, mod.manifest.settings);
   const base = { gameId, players, settings, actorId: actor.id };
-  const pre = mod.onLobbyStart?.(base);
-  if (pre && isRunError(pre)) return pre;
+  if (!opts.casual) {
+    const pre = mod.onLobbyStart?.(base);
+    if (pre && isRunError(pre)) return pre;
+  }
   const seed = mod.seed(base) >>> 0;
   const created = mod.createRun({ ...base, seed });
   if (isRunError(created)) return created;
-  runs.set(gameId, created);
-  insertPlayEvent(gameId, created, { names: created.names, seed: created.seed, players: created.players, looks: created.looks ?? null });
-  writeAudit(actor, "start_race", `${players.length} players seed=${created.seed}`, gameId, true);
-  broadcast(gameId, "race", { race: { id: created.id } });
-  broadcast(gameId, "run", { run: { id: created.id } });
+  runsById.set(created.id, created);
+  if (!opts.casual) runs.set(gameId, created);
+  insertPlayEvent(
+    gameId,
+    created,
+    { names: created.names, seed: created.seed, players: created.players, looks: created.looks ?? null, settings, roomCode: opts.roomCode ?? null },
+    { casual: opts.casual, roomCode: opts.roomCode },
+  );
+  writeAudit(actor, opts.casual ? "start_casual" : "start_race", `${players.length} players seed=${created.seed}`, gameId, !opts.casual);
+  if (opts.announce !== false && !opts.casual) {
+    broadcast(gameId, "race", { race: { id: created.id } });
+    broadcast(gameId, "run", { run: { id: created.id } });
+  }
   return created;
+}
+
+export function startRun(gameId: string, actor: AuditActor): RunRecord | { error: string; status: number } {
+  return startRoster(gameId, actor, raceRoster(gameId));
 }
 
 export function controlRun(gameId: string, action: string, actor: AuditActor) {
@@ -332,8 +358,8 @@ export function controlRun(gameId: string, action: string, actor: AuditActor) {
 }
 
 export function recordResults(gameId: string, runId: string, champion: string, results: unknown[], actor: AuditActor) {
-  const run = runs.get(gameId);
-  if (!run || run.id !== runId) return false;
+  const run = findRun(gameId, runId);
+  if (!run) return false;
   finishPlayEvent(runId, champion, results.slice(0, 1000));
   writeAudit(actor, "record_results", champion, gameId, true);
   return true;
@@ -447,6 +473,7 @@ export function resetLobby() {
   lobbies.clear();
   metas.clear();
   runs.clear();
+  runsById.clear();
   kicked.clear();
   bots.clear();
   sockets.clear();

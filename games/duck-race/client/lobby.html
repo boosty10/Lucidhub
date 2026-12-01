@@ -7,11 +7,29 @@
   <link rel="stylesheet" href="/platform/ducks.css">
 </head>
 <body>
-  <div class="shell">
-    <header class="top" id="header"></header>
-    <div class="eyebrow">Live lobby</div>
-    <h1>Waiting room</h1>
-    <p class="hint">Search, filter, and keep your duck pinned at the top. The host can start even if not everyone is ready. Removing someone later only takes them out of this lobby.</p>
+  <div class="orb one"></div><div class="orb two"></div><div class="watermark">DUCK</div>
+  <header class="top" id="header"></header>
+  <div class="shell wide">
+    <section class="panel hero" id="hero">
+      <div>
+        <div class="kicker"><i></i> DUCK RACE TOURNAMENT HUB</div>
+        <h1>More than<br><span>games.</span></h1>
+        <p class="sub">Search the field, pin your duck, and race one shared seed. Removing someone only takes them out of this lobby.</p>
+        <div class="pills"><a class="primary" href="#field">Explore the field</a><a class="secondary" href="/ducks/leaderboard">View leaderboard</a></div>
+      </div>
+      <aside class="next-card">
+        <div class="kicker">Next event</div>
+        <div class="ducks" aria-hidden="true"><span class="duck-chip" style="--r:-12deg">🦆</span><span class="duck-chip" style="--r:-2deg">🦆</span><span class="duck-chip" style="--r:10deg">🦆</span></div>
+        <strong id="nextTitle">Next race coming soon</strong>
+        <p class="hint" id="nextMeta">The host starts when the field is ready.</p>
+      </aside>
+    </section>
+    <div class="tiles" id="tiles"></div>
+    <section class="panel champ-banner" id="champBanner" hidden></section>
+    <div class="kicker">The action</div>
+    <h2 style="font-size:32px;margin:0 0 8px">Live &amp; <span class="pink">upcoming</span></h2>
+    <div class="lobby-layout">
+      <div id="field">
     <div class="lobby-tools">
       <input id="search" type="search" placeholder="Search ducks" aria-label="Search ducks">
       <select id="filter" aria-label="Filter">
@@ -28,6 +46,23 @@
     <div class="host-bar">
       <button class="primary" id="readyBtn">Mark ready</button>
       <button class="primary" id="startBtn" hidden>Start race</button>
+    </div>
+    <div class="kicker" style="margin-top:22px">The hunt</div>
+    <h2>Tournament <span class="pink">leaders</span></h2>
+    <div class="row-list" id="leaders"></div>
+    <div class="kicker" style="margin-top:22px">Archive</div>
+    <h2>All <span class="pink">races</span></h2>
+    <div class="row-list" id="archive"></div>
+      </div>
+      <aside class="chat" id="chat">
+        <header>Lobby chat <button type="button" class="secondary" id="chatMin">–</button></header>
+        <div class="log" id="chatLog"></div>
+        <form id="chatForm">
+          <button type="button" class="secondary" id="emoji" title="Emoji">😀</button>
+          <input id="chatInput" maxlength="240" placeholder="Talk to everyone in the lobby…" aria-label="Lobby chat">
+          <button class="send" type="submit">Send</button>
+        </form>
+      </aside>
     </div>
   </div>
   <script src="/platform/duck.js"></script>
@@ -104,10 +139,63 @@
       if (data.id) location.href = ctx.prefix + "/race/" + data.id;
       else alert(data.error === "need_two" ? "Need at least two ducks in the lobby to start." : data.error === "forbidden" ? "Only an admin can start the race." : "Could not start.");
     };
+    function badge(name) {
+      const cls = name === "champion" ? "gold" : name === "new" ? "green" : name === "staff" ? "staff" : "";
+      const label = name === "streak" ? "🔥" : name === "champion" ? "Champion" : name === "new" ? "New" : name === "staff" ? "Staff" : name;
+      return `<span class="pill ${cls}">${label}</span>`;
+    }
+    async function paintHub() {
+      const hub = await (await api(base + "/hub")).json();
+      const s = hub.stats || {};
+      document.getElementById("tiles").innerHTML = [
+        [`${s.online ?? 0}`, "Online now"],
+        [`${s.signedUp ?? 0}`, "Players signed up"],
+        [`${s.racesPlayed ?? 0}`, "Races played"],
+        [`${s.championsCrowned ?? 0}`, "Champions crowned"],
+      ].map(([n, label]) => `<article class="tile"><b>${n}</b><span>${label}</span></article>`).join("");
+      document.getElementById("nextTitle").textContent = hub.nextEvent?.title || "Next race";
+      document.getElementById("nextMeta").textContent = `${hub.nextEvent?.ready || 0} ready · ${hub.nextEvent?.inLobby || 0} in the lobby`;
+      const banner = document.getElementById("champBanner");
+      if (hub.champion) {
+        banner.hidden = false;
+        banner.innerHTML = `<div class="crown">♛</div><div><div class="kicker">Current duck race champion</div><h2 style="margin:0">${escapeHtml(hub.champion.name)}</h2><p class="hint">${hub.champion.wins} win · ${hub.champion.winRate}% win rate</p><a href="${ctx.prefix}/champions">View winner →</a></div>`;
+      }
+      document.getElementById("leaders").innerHTML = (hub.leaders || []).map((row, i) => `<article class="person"><b>${i === 0 ? "♛" : i + 1}</b><img alt="" src="${row.avatar}"><div><strong>${escapeHtml(row.name)}</strong><div>${(row.badges || []).map(badge).join(" ")}</div></div><span style="margin-left:auto">${row.wins} win · ${row.winRate}%</span></article>`).join("") || `<p class="hint">No finished races yet.</p>`;
+      document.getElementById("archive").innerHTML = (hub.archive || []).map((row) => `<article class="archive-card"><div><strong>${escapeHtml(row.title || "Duck Race")}</strong><div class="hint">${row.registered} registered · ${escapeHtml(String(row.finalMode || "brawl"))}</div></div><span class="pill done">${row.status === "completed" ? "Completed" : escapeHtml(row.status)}</span><span>Champion: ${escapeHtml(row.champion || "—")}</span><a href="${ctx.prefix}/race/${row.id}">View bracket</a></article>`).join("") || `<p class="hint">The archive fills in after a race.</p>`;
+    }
+    async function paintChat() {
+      const data = await (await api(base + "/chat")).json();
+      const log = document.getElementById("chatLog");
+      log.innerHTML = (data.messages || []).map((msg) => `<p class="msg"><img class="avatar" alt="" src="${msg.avatar}"> <b>${escapeHtml(msg.username)}</b> ${(msg.badges || []).map(badge).join(" ")}<br>${escapeHtml(msg.body)} <small>${new Date(msg.at).toLocaleTimeString()}</small>${me.isStaff && msg.role !== "owner" ? ` <button type="button" class="link" data-del="${msg.id}">Delete</button>` : ""}</p>`).join("");
+      log.querySelectorAll("[data-del]").forEach((btn) => {
+        btn.onclick = async () => {
+          await api(`${base}/chat/${btn.dataset.del}`, { method: "DELETE" });
+          paintChat();
+        };
+      });
+    }
+    document.getElementById("emoji").onclick = () => {
+      const input = document.getElementById("chatInput");
+      input.value += "🦆";
+      input.focus();
+    };
+    document.getElementById("chatMin").onclick = () => {
+      document.getElementById("chatLog").hidden = !document.getElementById("chatLog").hidden;
+    };
+    document.getElementById("chatForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("chatInput");
+      const res = await api(base + "/chat", { method: "POST", body: JSON.stringify({ text: input.value }) });
+      if (res.ok) input.value = "";
+      paintChat();
+    };
     connectLobby(ctx.game.id, (msg) => {
       if (msg.type === "lobby") load(lobby.offset || 0);
+      if (msg.type === "chat") paintChat();
       if ((msg.type === "race" || msg.type === "run") && (msg.race?.id || msg.run?.id)) location.href = ctx.prefix + "/race/" + (msg.race?.id || msg.run?.id);
     });
+    paintHub();
+    paintChat();
   </script>
 </body>
 </html>

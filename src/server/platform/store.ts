@@ -95,7 +95,64 @@ db.exec(`
     device_id TEXT PRIMARY KEY,
     discord_id TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS play_chat (
+    id INTEGER PRIMARY KEY,
+    game_id TEXT NOT NULL,
+    room_code TEXT NOT NULL DEFAULT 'main',
+    discord_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    body TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS play_chat_game ON play_chat(game_id, room_code, id);
+
+  CREATE TABLE IF NOT EXISTS play_chat_mutes (
+    game_id TEXT NOT NULL,
+    discord_id TEXT NOT NULL,
+    muted_by TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, discord_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS play_rooms (
+    code TEXT PRIMARY KEY,
+    game_id TEXT NOT NULL,
+    host_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    seats INTEGER NOT NULL,
+    speed TEXT NOT NULL,
+    skill TEXT NOT NULL,
+    bot_count INTEGER NOT NULL DEFAULT 0,
+    fill_bots INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS play_room_members (
+    code TEXT NOT NULL,
+    discord_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    PRIMARY KEY (code, discord_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS play_backups (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    note TEXT,
+    automatic INTEGER NOT NULL DEFAULT 0,
+    bytes INTEGER NOT NULL DEFAULT 0
+  );
 `);
+
+function addPlayColumn(table: string, column: string, definition: string) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!cols.some((col) => col.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+addPlayColumn("play_events", "casual", "INTEGER NOT NULL DEFAULT 0");
+addPlayColumn("play_events", "room_code", "TEXT");
 
 export interface PlayUser {
   discordId: string;
@@ -316,13 +373,18 @@ export function saveGameSettings(gameId: string, fields: SettingField[], patch: 
 }
 
 const insertEvent = db.prepare(
-  `INSERT INTO play_events (id, game_id, title, seed, status, payload_json, started_at) VALUES (?, ?, ?, ?, 'running', ?, ?)`,
+  `INSERT INTO play_events (id, game_id, title, seed, status, payload_json, started_at, casual, room_code) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)`,
 );
 const finishEventStmt = db.prepare(`UPDATE play_events SET status = 'finished', champion = ?, results_json = ?, finished_at = ? WHERE id = ?`);
 const cancelEventStmt = db.prepare(`UPDATE play_events SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'running'`);
 
-export function insertPlayEvent(gameId: string, run: { id: string; title: string; seed: number; names: string[]; startedAt: number }, payload: unknown) {
-  insertEvent.run(run.id, gameId, run.title, run.seed, JSON.stringify(payload), run.startedAt);
+export function insertPlayEvent(
+  gameId: string,
+  run: { id: string; title: string; seed: number; names: string[]; startedAt: number },
+  payload: unknown,
+  opts: { casual?: boolean; roomCode?: string | null } = {},
+) {
+  insertEvent.run(run.id, gameId, run.title, run.seed, JSON.stringify(payload), run.startedAt, opts.casual ? 1 : 0, opts.roomCode ?? null);
 }
 
 export function finishPlayEvent(id: string, champion: string, results: unknown) {

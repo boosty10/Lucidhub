@@ -9,9 +9,14 @@
 <body>
   <div class="shell admin-shell">
     <header class="top" id="header"></header>
-    <div class="eyebrow">Staff only</div>
-    <h1>Admin panel</h1>
-    <p class="hint" id="roleHint"></p>
+    <section class="panel" style="display:flex;justify-content:space-between;gap:12px;align-items:center">
+      <div>
+        <div class="kicker"><i></i> Duck Race control center · tournament ops</div>
+        <h1>Duck <span>Admin</span></h1>
+        <p class="hint" id="roleHint"></p>
+      </div>
+      <span class="pill green"><i class="live-dot"></i> System live</span>
+    </section>
     <div class="tabs" id="tabs" role="tablist"></div>
     <div id="panel" class="panel admin-panel"></div>
   </div>

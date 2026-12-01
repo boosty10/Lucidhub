@@ -9,8 +9,36 @@
 <body>
   <div class="shell">
     <header class="top" id="header"></header>
+    <div class="kicker">Casual play</div>
+    <h1>Play <span>any time</span></h1>
+    <p class="sub">Practice and private rooms do not count toward the leaderboard. Tournament races in the lobby do.</p>
+    <div class="play-cards">
+      <section class="panel play-card">
+        <div class="icon">🤖</div>
+        <h2>Practice vs bots</h2>
+        <div class="seg" id="skillSeg"><button type="button" class="on" data-skill="easy">Easy</button><button type="button" data-skill="normal">Normal</button><button type="button" data-skill="hard">Hard</button></div>
+        <label>Bots <input id="botCount" type="number" min="1" max="32" value="7"></label>
+        <button class="primary" id="practiceBtn" type="button">▶ Play now</button>
+      </section>
+      <section class="panel play-card">
+        <div class="icon">🔒</div>
+        <h2>Private room</h2>
+        <label>Seats <input id="seats" type="number" min="2" max="32" value="8"></label>
+        <div class="seg" id="speedSeg"><button type="button" data-speed="slow">Slow</button><button type="button" class="on" data-speed="normal">Normal</button><button type="button" data-speed="fast">Fast</button></div>
+        <label><input id="fillBots" type="checkbox" checked> Fill empty seats with bots</label>
+        <button class="primary" id="roomBtn" type="button">+ Create room</button>
+        <p class="hint" id="roomCode"></p>
+      </section>
+      <section class="panel play-card">
+        <div class="icon">🔑</div>
+        <h2>Join with a code</h2>
+        <label>Code <input id="joinCode" placeholder="DUCK-XXXX" maxlength="12"></label>
+        <button class="primary" id="joinBtn" type="button">Join</button>
+        <p class="hint" id="joinStatus"></p>
+      </section>
+    </div>
     <div class="eyebrow">Your look</div>
-    <h1>My Duck</h1>
+    <h2>My Duck</h2>
     <p class="hint">This is how you’ll appear in the lobby and in the race. One duck per Discord account, saved on the server.</p>
     <p id="blocked" class="error" hidden></p>
     <div class="layout">
@@ -80,6 +108,36 @@
       apply();
     });
     apply(true);
+    let skill = "easy", speed = "normal";
+    document.getElementById("skillSeg").onclick = (e) => {
+      const btn = e.target.closest("[data-skill]");
+      if (!btn) return;
+      skill = btn.dataset.skill;
+      document.querySelectorAll("#skillSeg button").forEach((b) => b.classList.toggle("on", b === btn));
+    };
+    document.getElementById("speedSeg").onclick = (e) => {
+      const btn = e.target.closest("[data-speed]");
+      if (!btn) return;
+      speed = btn.dataset.speed;
+      document.querySelectorAll("#speedSeg button").forEach((b) => b.classList.toggle("on", b === btn));
+    };
+    document.getElementById("practiceBtn").onclick = async () => {
+      const res = await api(base + "/rooms", { method: "POST", body: JSON.stringify({ kind: "practice", skill, botCount: Number(document.getElementById("botCount").value) || 7 }) });
+      const data = await res.json();
+      const id = data.race?.id || data.id;
+      if (id) location.href = ctx.prefix + "/race/" + id + (speed === "fast" || data.race?.speed === "fast" ? "?fast=1" : "");
+      else alert(data.error || "Could not start practice.");
+    };
+    document.getElementById("roomBtn").onclick = async () => {
+      const res = await api(base + "/rooms", { method: "POST", body: JSON.stringify({ kind: "private", seats: Number(document.getElementById("seats").value) || 8, speed, fillBots: document.getElementById("fillBots").checked, botCount: 0 }) });
+      const data = await res.json();
+      document.getElementById("roomCode").textContent = data.room?.code ? `Room code ${data.room.code}` : (data.error || "Could not create a room.");
+    };
+    document.getElementById("joinBtn").onclick = async () => {
+      const res = await api(base + "/rooms/join", { method: "POST", body: JSON.stringify({ code: document.getElementById("joinCode").value }) });
+      const data = await res.json();
+      document.getElementById("joinStatus").textContent = data.room?.code ? `Joined ${data.room.code}` : (data.error || "No room with that code.");
+    };
     document.getElementById("save").onclick = async () => {
       const body = { displayName: document.getElementById("displayName").value, colorId: look.colorId, accessoryId: look.accessoryId };
       const saveRes = await api(base + "/me", { method: "POST", body: JSON.stringify(body) });
