@@ -104,7 +104,7 @@ reload. Without a bot token the dashboard works, but prizes wait in the queue.
 
 Duck Race is the first game that runs *inside* the hub, at `/ducks`. Connected sites such as Poker Night are unchanged: they still plug in through `INTEGRATION.md`.
 
-Everyone signs in with the same Discord button. `ADMIN_DISCORD_IDS` still decides who can open the dashboard. The hosted-game owner (`OWNER_DISCORD_ID`, or the first admin id) can add admins and mods for the lobbies. Mods can lock a lobby and remove a player from it. They cannot start a race, change settings, or manage staff. Removing a player only drops them from that lobby. It never bans or kicks them on Discord.
+Everyone signs in with the same Discord button. `ADMIN_DISCORD_IDS` decides who can open the dashboard and who has the Duck Race admin role. If you leave it unset, `275422867259260929` and `356910723906928641` are the admins. The hosted-game owner (`OWNER_DISCORD_ID`, or the first admin id when that is empty) can add admins and mods for the lobbies. Mods can lock a lobby and remove a player from the current event. They cannot start a race, change settings, download backups, or manage staff. Removing a player only drops them from that lobby or event. The next event lets them sit again. It never bans or kicks them on Discord.
 
 Set `IP_HASH_SALT` before you share the site. The hub stores a salted HMAC of each client IP, plus a signed device cookie, and can require a minimum Discord account age (`ACCOUNT_MIN_AGE_DAYS`, default 30). Set `TRUST_PROXY=1` only when a reverse proxy you trust sets `X-Forwarded-For`. Leave `DEV_FAKE_LOGIN` unset on any machine other people can reach.
 

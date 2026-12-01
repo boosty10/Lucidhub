@@ -1,13 +1,36 @@
+import { readFileSync } from "node:fs";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { config } from "../config.ts";
+import {
+  archive,
+  backupFile,
+  createBackup,
+  canAccessChat,
+  createRoom,
+  currentChampion,
+  deleteChat,
+  describeRoom,
+  gameStats,
+  getStoredRun,
+  hubSnapshot,
+  joinRoom,
+  listBackups,
+  listChat,
+  muteChat,
+  postChat,
+  publicStanding,
+  standings,
+  startRoom,
+} from "./features.ts";
 import { onSessionEnd, sessionFromRequest, unblockAccount, type SessionWithHash } from "../auth.ts";
 import {
   clearBots,
   clearKicked,
   controlRun,
-  currentRun,
   editLook,
+  dropForThisEvent,
   fieldMembers,
+  findRun,
   joinLobby,
   leaveAll,
   lobbySnapshot,
@@ -166,11 +189,9 @@ function filterMembers(members: PublicMember[], q: string, filter: string) {
   return rows;
 }
 
-function viewRun(gameId: string, user: PlayUser) {
-  const run = currentRun(gameId);
-  if (!run) return null;
+function presentRun(run: { players: { id: string; name: string }[]; startedAt?: number }, user: PlayUser, extra: Record<string, unknown> = {}) {
   const mine = run.players.find((player) => player.id === user.discordId);
-  return { ...run, viewer: mine?.name ?? user.displayName, follow: mine ? mine.name : true };
+  return { ...run, ...extra, serverNow: Date.now(), viewer: mine?.name ?? user.displayName, follow: mine ? mine.name : true };
 }
 
 export async function registerPlayRoutes(app: FastifyInstance) {
@@ -365,7 +386,7 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     const blocked = blockedList(player.row);
     if (blocked?.length) return reply.code(403).send({ error: "blocked", reasons: blocked });
     const result = setReady(game.manifest.id, player.user.discordId, Boolean(req.body?.ready));
-    if ("error" in result) return reply.code(result.status).send(result);
+    if ("error" in result) return reply.code(result.status ?? 400).send(result);
     return result;
   });
 
@@ -412,7 +433,7 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     const id = String(req.body?.id || "");
     if (roleOf(id) === "owner") return reply.code(403).send({ error: "cannot_remove_owner" });
     // Lobby removal only. This never bans or kicks the Discord account.
-    if (!removeFromLobby(game.manifest.id, id)) return reply.code(404).send({ error: "not_found" });
+    if (!dropForThisEvent(game.manifest.id, id)) return reply.code(404).send({ error: "not_found" });
     writeAudit(actor(player.user), "soft_kick", id, game.manifest.id, true);
     return lobbySnapshot(game.manifest.id);
   });
@@ -421,9 +442,11 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     const game = gameOr404(req.params.game, reply);
     const player = requirePlayer(req, reply);
     if (!game || !player) return;
-    const run = currentRun(game.manifest.id);
-    if (!run || run.id !== req.params.id) return reply.code(404).send({ error: "no_race" });
-    return viewRun(game.manifest.id, player.user);
+    const live = findRun(game.manifest.id, req.params.id);
+    if (live) return presentRun(live, player.user);
+    const stored = getStoredRun(game.manifest.id, req.params.id);
+    if (!stored) return reply.code(404).send({ error: "no_race" });
+    return presentRun(stored, player.user, { replay: true });
   });
 
   app.post<{ Params: { game: string; id: string }; Body: { champion?: string; results?: unknown[] } }>("/api/play/:game/run/:id/results", async (req, reply) => {
@@ -432,8 +455,15 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     if (!game || !player) return;
     const champion = String(req.body?.champion || "");
     const results = Array.isArray(req.body?.results) ? req.body.results : [];
-    if (!recordResults(game.manifest.id, req.params.id, champion, results, actor(player.user))) return reply.code(404).send({ error: "no_race" });
-    return { ok: true };
+    const live = findRun(game.manifest.id, req.params.id);
+    const stored = live ?? getStoredRun(game.manifest.id, req.params.id);
+    if (!stored) return reply.code(404).send({ error: "no_race" });
+    const roster = stored.players ?? [];
+    const onRoster = roster.some((entry) => entry.id === player.user.discordId);
+    if (!onRoster && !isStaff(player.user.discordId)) return reply.code(403).send({ error: "forbidden" });
+    const recorded = recordResults(game.manifest.id, req.params.id, champion, results, actor(player.user));
+    if ("error" in recorded) return reply.code(recorded.status ?? 400).send(recorded);
+    return recorded;
   });
 
   app.post<{ Params: { game: string }; Body: { action?: string } }>("/api/play/:game/admin/run", async (req, reply) => {
@@ -444,7 +474,7 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     const perm = (action === "resume" ? "pause" : action) as StaffAction;
     if (!can(player.user.discordId, perm)) return reply.code(403).send({ error: "forbidden", role: roleOf(player.user.discordId) });
     const result = controlRun(game.manifest.id, action, actor(player.user));
-    if ("error" in result) return reply.code(result.status).send(result);
+    if ("error" in result) return reply.code(result.status ?? 400).send(result);
     return result;
   });
 
@@ -501,6 +531,146 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     return lines.join("\n");
   });
 
+  app.get<{ Params: { game: string } }>("/api/play/:game/hub", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player) return;
+    const hub = hubSnapshot(game.manifest.id);
+    return { ...hub, leaders: hub.leaders.map(publicStanding) };
+  });
+
+  app.get<{ Params: { game: string } }>("/api/play/:game/leaderboard", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player) return;
+    const rows = standings(game.manifest.id).map(publicStanding);
+    return { players: rows.length, leaders: rows };
+  });
+
+  app.get<{ Params: { game: string } }>("/api/play/:game/champions", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player) return;
+    const leaders = standings(game.manifest.id).filter((row) => row.wins > 0).map(publicStanding);
+    return { champion: currentChampion(game.manifest.id), champions: leaders, stats: gameStats(game.manifest.id), archive: archive(game.manifest.id, 24) };
+  });
+
+  app.get<{ Params: { game: string }; Querystring: { room?: string } }>("/api/play/:game/chat", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player) return;
+    const room = req.query.room || "main";
+    if (!canAccessChat(game.manifest.id, room, player.user.discordId)) return reply.code(403).send({ error: "not_member" });
+    return { messages: listChat(game.manifest.id, room) };
+  });
+
+  app.post<{ Params: { game: string }; Body: { text?: string; room?: string } }>("/api/play/:game/chat", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player) return;
+    const result = postChat(game.manifest.id, player.user, String(req.body?.text ?? ""), req.body?.room || "main");
+    if ("error" in result) return reply.code(result.status ?? 400).send({ error: result.error });
+    return result;
+  });
+
+  app.delete<{ Params: { game: string; id: string } }>("/api/play/:game/chat/:id", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player || !requireCap(player.user.discordId, "kick", reply)) return;
+    if (!deleteChat(game.manifest.id, Number(req.params.id), actor(player.user))) return reply.code(404).send({ error: "not_found" });
+    return { ok: true };
+  });
+
+  app.post<{ Params: { game: string }; Body: { id?: string; muted?: boolean } }>("/api/play/:game/chat/mute", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player || !requireCap(player.user.discordId, "kick", reply)) return;
+    const result = muteChat(game.manifest.id, String(req.body?.id || ""), actor(player.user), req.body?.muted !== false);
+    if ("error" in result) return reply.code(result.status ?? 400).send(result);
+    return result;
+  });
+
+  app.post<{ Params: { game: string }; Body: { kind?: string; seats?: number; speed?: string; skill?: string; botCount?: number; fillBots?: boolean } }>("/api/play/:game/rooms", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player) return;
+    const blocked = blockedList(player.row);
+    if (blocked?.length) return reply.code(403).send({ error: "blocked", reasons: blocked });
+    const result = createRoom(game.manifest.id, player.user, req.body ?? {});
+    if ("error" in result) return reply.code(result.status ?? 400).send(result);
+    return result;
+  });
+
+  app.post<{ Params: { game: string }; Body: { code?: string } }>("/api/play/:game/rooms/join", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player) return;
+    const blocked = blockedList(player.row);
+    if (blocked?.length) return reply.code(403).send({ error: "blocked", reasons: blocked });
+    const result = joinRoom(game.manifest.id, player.user, String(req.body?.code || ""));
+    if ("error" in result) return reply.code(result.status ?? 400).send(result);
+    return result;
+  });
+
+  app.get<{ Params: { game: string; code: string } }>("/api/play/:game/rooms/:code", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player) return;
+    const room = describeRoom(game.manifest.id, req.params.code, player.user.discordId);
+    if (!room) return reply.code(404).send({ error: "not_found" });
+    return room;
+  });
+
+  app.post<{ Params: { game: string; code: string } }>("/api/play/:game/rooms/:code/start", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player) return;
+    const result = startRoom(game.manifest.id, player.user, req.params.code);
+    if ("error" in result) return reply.code(result.status ?? 400).send(result);
+    return result;
+  });
+
+  app.get<{ Params: { game: string } }>("/api/play/:game/admin/signups", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player || !requireCap(player.user.discordId, "audit", reply)) return;
+    return {
+      live: true,
+      ping: getGameSettings(game.manifest.id, [{ key: "signupPing", label: "Ping", type: "boolean", default: true }]).signupPing !== false,
+      members: fieldMembers(game.manifest.id).filter((member) => !member.bot),
+    };
+  });
+
+  app.post<{ Params: { game: string }; Body: { ping?: boolean } }>("/api/play/:game/admin/signups", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player || !requireCap(player.user.discordId, "settings", reply)) return;
+    saveGameSettings(game.manifest.id, [{ key: "signupPing", label: "Ping", type: "boolean", default: true }], { signupPing: req.body?.ping !== false });
+    return { ping: req.body?.ping !== false };
+  });
+
+  app.get("/api/play/admin/backups", async (req, reply) => {
+    const player = requirePlayer(req, reply);
+    if (!player || !requireCap(player.user.discordId, "audit", reply)) return;
+    return { backups: listBackups() };
+  });
+
+  app.post("/api/play/admin/backups", async (req, reply) => {
+    const player = requirePlayer(req, reply);
+    if (!player || !requireCap(player.user.discordId, "settings", reply)) return;
+    const backup = createBackup(`manual by ${player.user.displayName}`, false);
+    writeAudit(actor(player.user), "backup", String(backup.id), null, true);
+    return { id: backup.id, at: backup.at, note: backup.note, automatic: backup.automatic, bytes: backup.bytes };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/play/admin/backups/:id", async (req, reply) => {
+    const player = requirePlayer(req, reply);
+    if (!player || !requireCap(player.user.discordId, "settings", reply)) return;
+    const file = backupFile(Number(req.params.id));
+    if (!file) return reply.code(404).send({ error: "not_found" });
+    return reply.type("application/octet-stream").header("Content-Disposition", `attachment; filename="lucidhub-${req.params.id}.db"`).send(readFileSync(file));
+  });
+
   app.post<{ Params: { game: string } }>("/api/play/:game/dev/bots", async (req, reply) => {
     if (!config.devFakeLogin) return reply.code(404).send({ error: "dev_disabled" });
     const game = gameOr404(req.params.game, reply);
@@ -537,6 +707,14 @@ export async function registerPlayRoutes(app: FastifyInstance) {
       };
       app.get(`${prefix}/race/:id`, sendRun);
       app.get(`${prefix}/run/:id`, sendRun);
+      app.get(`${prefix}/leaderboard`, async (req, reply) => {
+        if (!sessionFromRequest(req)) return reply.redirect(prefix);
+        return sendHtml(reply, platformHtml("leaderboard.html"));
+      });
+      app.get(`${prefix}/champions`, async (req, reply) => {
+        if (!sessionFromRequest(req)) return reply.redirect(prefix);
+        return sendHtml(reply, platformHtml("champions.html"));
+      });
       app.get(`${prefix}/admin`, async (req, reply) => {
         const row = sessionFromRequest(req);
         if (!row) return reply.redirect(prefix);

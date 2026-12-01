@@ -12,6 +12,14 @@ const env = (name: string, fallback?: string): string => {
   return v;
 };
 
+/** Duck Race and dashboard admins when ADMIN_DISCORD_IDS is left empty. */
+export const DEFAULT_ADMIN_DISCORD_IDS = ["275422867259260929", "356910723906928641"];
+
+export function adminIdSet(raw: string | undefined): Set<string> {
+  const value = raw?.trim() ? raw : DEFAULT_ADMIN_DISCORD_IDS.join(",");
+  return new Set(value.split(",").map((id) => id.trim()).filter(Boolean));
+}
+
 const port = Number(env("PORT", "3100"));
 const publicUrl = env("PUBLIC_URL", `http://localhost:${port}`).replace(/\/$/, "");
 const dbPath = env("DB_PATH", "data/hub.db");
@@ -27,7 +35,7 @@ export const config = {
     redirectUri: `${publicUrl}/auth/discord/callback`,
     botToken: env("DISCORD_BOT_TOKEN", ""),
   },
-  adminDiscordIds: new Set(env("ADMIN_DISCORD_IDS", "").split(",").map((s) => s.trim()).filter(Boolean)),
+  adminDiscordIds: adminIdSet(process.env.ADMIN_DISCORD_IDS),
   /** First hosted-game owner. Empty falls back to the first ADMIN_DISCORD_IDS entry. */
   ownerDiscordId: env("OWNER_DISCORD_ID", ""),
   sessionDays: Number(env("SESSION_DAYS", "30")),

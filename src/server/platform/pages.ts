@@ -34,9 +34,8 @@ export function platformHtml(name: string) {
   return readFileSync(resolve(ROOT, "src/platform/public", name), "utf8");
 }
 
-function page(title: string, body: string, theme: "duck" | "lucid") {
-  const css = theme === "duck" ? "/platform/ducks.css" : "/platform/play.css";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="stylesheet" href="${css}"></head><body>${body}</body></html>`;
+function page(title: string, body: string, _theme: "duck" | "lucid") {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/platform/theme.css"><link rel="stylesheet" href="/platform/play.css"></head><body>${body}</body></html>`;
 }
 
 export function renderLogin(opts: { error?: string; next: string; theme: "duck" | "lucid"; title?: string; lede?: string }) {
@@ -46,17 +45,23 @@ export function renderLogin(opts: { error?: string; next: string; theme: "duck" 
     ? `<p class="dev-box">Local preview: <a href="/auth/dev?id=1001&next=${next}">Host</a> · <a href="/auth/dev?id=1002&next=${next}">Maya</a> · <a href="/auth/dev?id=1003&next=${next}">Rico</a></p>`
     : "";
   const discord = discordLoginConfigured
-    ? `<a id="discord" class="btn discord" href="/auth/discord?next=${next}">Sign in with Discord</a>`
-    : `<a id="discord" class="btn discord" href="/auth/discord?next=${next}" aria-disabled="true">Sign in with Discord</a><p class="hint">Discord login is not configured yet. A host can still use the local preview below.</p>`;
-  const body = `<main class="${opts.theme === "lucid" ? "login-page" : "shell"}"><section class="${opts.theme === "lucid" ? "card login-card" : "panel login-card"}">
-    <div class="eyebrow">${opts.theme === "duck" ? "Duck Race" : "LucidHub"}</div>
-    <h1>${opts.theme === "lucid" ? "Lucid<b>Hub</b>" : "Lucid<b>Hub</b>"}</h1>
-    <p class="hint">${opts.lede ?? "One Discord login for the dashboard and every game on the hub."}</p>
-    <p id="err" class="error"${message ? "" : " hidden"}>${message}</p>
-    ${discord}
-    ${dev}
-  </section></main>`;
-  return page(opts.title ?? "Sign in — LucidHub", body, opts.theme);
+    ? `<a id="discord" class="discord" href="/auth/discord?next=${next}"><span aria-hidden="true">🎮</span><span>Sign in with Discord</span><b>↗</b></a>`
+    : `<a id="discord" class="discord" href="/auth/discord?next=${next}" aria-disabled="true"><span aria-hidden="true">🎮</span><span>Sign in with Discord</span><b>↗</b></a><p class="hint">Discord login is not configured yet. A host can still use the local preview below.</p>`;
+  const body = `<div class="orb one"></div><div class="orb two"></div><div class="watermark">DUCK</div>
+    <header class="topbar"><a class="brand" href="/play"><span class="crown">♛</span><span>Duck <b>Race</b></span></a><div class="bar-right"><a class="join" href="https://discord.com" target="_blank" rel="noreferrer">JOIN DISCORD ↗</a></div></header>
+    <main class="login-page"><span class="float-duck left" aria-hidden="true">🦆</span><span class="float-duck right" aria-hidden="true">🦆</span>
+    <section class="panel login-panel">
+      <div class="kicker"><span></span> DUCK RACE TOURNAMENTS <span></span></div>
+      <p class="kicker" style="justify-content:center">MORE THAN GAMES.</p>
+      <h1>Play. Compete. <span>Win.</span></h1>
+      <div class="kicker" style="justify-content:center">DUCK RACE</div>
+      <p class="sub">${opts.lede ?? "Sign in with Discord to dress your duck, take a seat in the lobby, and race for the crown."}</p>
+      <p id="err" class="error"${message ? "" : " hidden"}>${message}</p>
+      ${discord}
+      ${dev}
+      <div class="kicker" style="justify-content:center;margin-top:16px"><i></i> TOURNAMENT READY <span style="letter-spacing:1px">DISCORD AUTHENTICATION</span></div>
+    </section></main>`;
+  return page(opts.title ?? "Duck Race", body, "duck");
 }
 
 export function renderDirectory() {
@@ -69,9 +74,8 @@ export function renderDirectory() {
       return `<a class="card" href="${path}"><div class="icon">${manifest.icon}</div><h2>${escapeText(manifest.name)}</h2><p>${escapeText(manifest.description)}</p><div class="meta">${note}</div></a>`;
     })
     .join("");
-  const body = `<div class="wrap"><header class="top"><a class="brand" href="/play">Lucid<b>Hub</b></a><nav><a href="/play" class="active">Games</a><a href="/play/profile">Profile</a><a href="/ducks">Duck Race</a></nav></header>
-    <h1>Games</h1><p class="muted">Hosted on this hub. Each game has its own lobby. Sign-in, staff, and security are shared.</p>
-    <div class="cards">${cards || "<p>No games are listed yet.</p>"}</div></div>`;
+  const body = `<div class="watermark">DUCK</div><header class="topbar"><a class="brand" href="/play"><span class="crown">♛</span> Duck <b>Race</b></a><nav><a href="/ducks/lobby">Lobby</a><a class="active" href="/play">Games</a><a href="/ducks">Play</a><a href="/ducks/leaderboard">Leaderboard</a><a href="/ducks/champions">Champions</a></nav><div class="bar-right"><a class="join" href="https://discord.com" target="_blank" rel="noreferrer">JOIN DISCORD ↗</a></div></header>
+    <div class="wrap"><div class="kicker"><i></i> DUCK RACE HUB</div><h1>More than <span>games.</span></h1><p class="sub">One login. A live lobby. A shared-seed race. Pick a game and take a seat.</p><div class="cards">${cards || "<p>No games are listed yet.</p>"}</div></div>`;
   return page("Games — LucidHub", body, "lucid");
 }
 

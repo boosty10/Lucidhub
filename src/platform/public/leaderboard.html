@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Leaderboard — Duck Race</title>
+  <link rel="stylesheet" href="/platform/theme.css">
+</head>
+<body>
+  <div class="watermark">DUCK</div>
+  <header class="top" id="header"></header>
+  <div class="shell">
+    <section class="panel">
+      <div class="kicker">Duck Race · Play · Connect · Win · Repeat</div>
+      <h1>Duck <span>Leaderboard</span></h1>
+      <p class="sub"><span class="pill green"><i class="live-dot"></i> Live tournament tracking</span></p>
+      <div class="pills"><a class="primary" id="find" href="/ducks/lobby">Open the lobby</a><a class="secondary" id="join" href="/ducks">Customize your duck</a></div>
+    </section>
+    <h2 style="margin-top:22px">All-time champions</h2>
+    <p class="hint" id="count"></p>
+    <div class="row-list" id="rows"></div>
+  </div>
+  <script type="module">
+    import { header, bindLogout, api, escapeHtml, context } from "/platform/hub-ui.js";
+    const ctx = await context();
+    const me = await (await api("/api/play/" + ctx.game.id + "/me")).json();
+    document.getElementById("header").innerHTML = header(me, "board", ctx);
+    bindLogout();
+    document.getElementById("find").href = ctx.prefix + "/lobby";
+    document.getElementById("join").href = ctx.prefix;
+    const data = await (await api("/api/play/" + ctx.game.id + "/leaderboard")).json();
+    document.getElementById("count").textContent = `${data.players || 0} players`;
+    const pill = (name, streak) => {
+      if (name === "champion") return `<span class="pill gold">Champion</span>`;
+      if (name === "streak") return `<span class="pill">🔥 ${streak}</span>`;
+      if (name === "oracle") return `<span class="pill staff">Oracle</span>`;
+      if (name === "new") return `<span class="pill green">New</span>`;
+      return "";
+    };
+    document.getElementById("rows").innerHTML = (data.leaders || []).map((row, i) => `<article class="person ${i === 0 ? "first" : ""}"><b>${i === 0 ? "♛" : i + 1}</b><img alt="" src="${row.avatar}"><div><strong>${escapeHtml(row.name)}</strong><div>${(row.badges || []).map((b) => pill(b, row.streak)).join(" ")}</div></div><span style="margin-left:auto">${row.wins} tournament win${row.wins === 1 ? "" : "s"}</span></article>`).join("") || `<p class="hint">Win a tournament race to land here. Casual rooms stay off this list.</p>`;
+  </script>
+</body>
+</html>

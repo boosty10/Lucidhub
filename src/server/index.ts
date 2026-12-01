@@ -7,6 +7,7 @@ import { db } from "./db.ts";
 import { DeliveryWorker } from "./delivery.ts";
 import { keepAwake } from "./keepAwake.ts";
 import { ProcessManager } from "./processes.ts";
+import { ensureDailyBackup } from "./platform/features.ts";
 import { syncAll } from "./sync.ts";
 
 const DELIVERY_EVERY_MS = 10_000;
@@ -28,6 +29,8 @@ const runSafely = (what: string, fn: () => Promise<unknown>) => () =>
 const deliverTimer = setInterval(runSafely("Delivery", () => worker.tick()), DELIVERY_EVERY_MS);
 const syncTimer = setInterval(runSafely("Sync", syncAll), SYNC_EVERY_MS);
 runSafely("Sync", syncAll)();
+runSafely("Backup", async () => ensureDailyBackup())();
+const backupTimer = setInterval(runSafely("Backup", async () => ensureDailyBackup()), 86_400_000);
 
 const awake = config.keepAwake ? keepAwake() : null;
 
@@ -39,6 +42,7 @@ async function shutdown(signal: string) {
   try {
     clearInterval(deliverTimer);
     clearInterval(syncTimer);
+    clearInterval(backupTimer);
     await servers.stopAll(); // each game saves its state and exits
     await bot.stop();
     await app.close();

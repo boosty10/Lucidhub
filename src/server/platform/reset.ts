@@ -1,4 +1,5 @@
 import { db } from "../db.ts";
+import { resetFeatureState } from "./features.ts";
 import { resetLobby } from "./lobby.ts";
 import { resetRateState } from "./security.ts";
 
@@ -13,11 +14,17 @@ const TABLES = [
   "play_ip_binds",
   "play_ip_allowlist",
   "play_device_binds",
+  "play_chat",
+  "play_chat_mutes",
+  "play_rooms",
+  "play_room_members",
+  "play_backups",
 ];
 
 /** Clears hosted-game rows and the in-memory lobby. Used by tests. */
 export function resetPlatform() {
   resetLobby();
   resetRateState();
+  resetFeatureState();
   for (const table of TABLES) db.prepare(`DELETE FROM ${table}`).run();
 }

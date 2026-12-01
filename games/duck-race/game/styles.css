@@ -33,10 +33,10 @@
 
 :root {
     color-scheme: dark;
-    --gold: #f5c518;
-    --ink: #0c1030;
-    --muted: #a6add0;
-    --line: #40466e
+    --gold: #ffd34d;
+    --ink: #09070a;
+    --muted: #bba3b1;
+    --line: #5b2d47
 }
 
 * {
@@ -45,7 +45,7 @@
 
 body {
     margin: 0;
-    background: radial-gradient(ellipse at 50% 0, #293466, #0b0d28 70%);
+    background: linear-gradient(145deg, #09070a, #130b12 48%, #080608);
     color: #f7f8ff;
     font: 700 14px Nunito, "Segoe UI", system-ui, sans-serif;
     min-height: 100vh
@@ -351,11 +351,11 @@ textarea {
 
 .primary {
     width: 100%;
-    background: linear-gradient(#fff0a0, #f6c51a 55%, #d99a00);
-    color: #29200b;
-    border: 1px solid #ffe475;
-    border-radius: 5px;
-    box-shadow: 0 3px 0 #8e680c;
+    background: #f24f9a;
+    color: #190b12;
+    border: 1px solid #ff8fc0;
+    border-radius: 999px;
+    box-shadow: 0 4px 0 #a3336a;
     font-size: 17px;
     font-weight: 800;
     padding: 14px
@@ -528,9 +528,10 @@ textarea {
     left: 50%;
     transform: translateX(-50%);
     width: min(470px, 55%);
-    background: #101735ed;
-    border-top: 3px solid var(--gold);
-    box-shadow: 0 5px 15px #0005
+    background: linear-gradient(145deg, rgba(29, 14, 25, .92), rgba(10, 7, 11, .92));
+    border: 1px solid rgba(255, 143, 192, .45);
+    border-radius: 16px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, .45), 0 0 24px rgba(242, 79, 154, .18)
 }
 
 .hud-main,
@@ -595,8 +596,9 @@ textarea {
     right: 14px;
     bottom: 14px;
     width: 250px;
-    background: #111839ed;
-    border-radius: 4px
+    background: linear-gradient(145deg, rgba(29, 14, 25, .94), rgba(10, 7, 11, .94));
+    border: 1px solid rgba(255, 143, 192, .4);
+    border-radius: 16px
 }
 
 .standings-title {
