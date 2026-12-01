@@ -163,7 +163,7 @@ describe("writeGameEnv", () => {
     writeFileSync(join(gameDir, ".env.example"), "DISCORD_CLIENT_ID=\n");
     const g = addGame({ key: "envgame2", name: "Env2", baseUrl: "http://127.0.0.1:1", secret: "s2", launchDir: gameDir, launchCmd: "x" });
     expect(writeGameEnv(g.id).created).toBe(true);
-    expect(readFileSync(join(gameDir, ".env"), "utf8")).toMatch(/^DISCORD_CLIENT_ID=\n\n# LucidHub connection.*\nHUB_URL=.*\nHUB_SECRET=s2\n$/);
+    expect(readFileSync(join(gameDir, ".env"), "utf8")).toMatch(/^DISCORD_CLIENT_ID=\n\n# Jflo Hub connection.*\nHUB_URL=.*\nHUB_SECRET=s2\n$/);
   });
 });
 

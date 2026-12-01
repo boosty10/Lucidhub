@@ -1,6 +1,6 @@
-# LucidHub
+# Jflo Hub
 
-LucidHub is the event desk for your games. Admins create events, attach prizes, and the Discord bot DMs winners when an event ends. Players sign in with the same Discord account to join games the hub hosts itself.
+Jflo Hub is the event desk for your games. Admins create events, attach prizes, and the Discord bot DMs winners when an event ends. Players sign in with the same Discord account to join games the hub hosts itself.
 
 Duck Race is the first hosted game: customize a duck, wait in a lobby, and race a shared seed. Poker Night and other external sites still connect through the contract in `INTEGRATION.md`.
 

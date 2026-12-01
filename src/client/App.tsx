@@ -10,7 +10,7 @@ import { SettingsPage } from "./Settings.tsx";
 import { HubProvider, useHub } from "./ui.tsx";
 
 const LOGIN_ERRORS: Record<string, string> = {
-  not_admin: "That Discord account isn't a LucidHub admin. Add its ID to ADMIN_DISCORD_IDS in the hub's .env and restart.",
+  not_admin: "That Discord account isn't a Jflo Hub admin. Add its ID to ADMIN_DISCORD_IDS in the hub's .env and restart.",
   cancelled: "Discord login was cancelled.",
   login_failed: "Something went wrong signing in with Discord. Please try again.",
   not_configured: "Discord login isn't set up yet — fill in DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET (see SETUP.md).",
@@ -64,7 +64,7 @@ function PlayerHome({ name, onLogout }: { name: string; onLogout: () => void }) 
       <div className="card login">
         <div className="logo" aria-hidden="true" />
         <h1>
-          Lucid<b>Hub</b>
+          Jflo <b>Hub</b>
         </h1>
         <p className="muted">Signed in as {name}. The dashboard is for admins. Your games are one click away.</p>
         <a className="btn primary" href="/ducks">
@@ -87,7 +87,7 @@ function Login({ error }: { error: string | null }) {
       <div className="card login">
         <div className="logo" aria-hidden="true" />
         <h1>
-          Lucid<b>Hub</b>
+          Jflo <b>Hub</b>
         </h1>
         <p className="muted">Run the events. Stack the prizes. Or hop into a game — one Discord login covers both.</p>
         {error && <p className="error">{error}</p>}
@@ -126,7 +126,7 @@ function Shell({ admin, onLogout }: { admin: AdminInfo; onLogout: () => void }) 
         <a className="brand" href="#/">
           <span className="orb" aria-hidden="true" />
           <span>
-            Lucid<b>Hub</b>
+            Jflo <b>Hub</b>
           </span>
         </a>
         <nav>

@@ -52,7 +52,7 @@ function HostedGames() {
   if (!games.length) return null;
   return (
     <section className="card">
-      <h3>Hosted on LucidHub</h3>
+      <h3>Hosted on Jflo Hub</h3>
       <p className="muted">These run inside the hub. Lobbies, looks, and results stay here. Removing a player never bans them on Discord.</p>
       <ul className="list">
         {games.map((game) => (
@@ -101,7 +101,7 @@ function AddGame({ onDone }: { onDone: () => void }) {
           <input value={key} onChange={(e) => setKey(e.target.value.toLowerCase())} />
         </label>
         <label className="wide">
-          <span>Address LucidHub uses to reach the game (on this PC: http://127.0.0.1:port)</span>
+          <span>Address Jflo Hub uses to reach the game (on this PC: http://127.0.0.1:port)</span>
           <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
         </label>
       </div>
@@ -139,7 +139,7 @@ function LaunchFields(p: {
 }) {
   return (
     <div className="launch">
-      <h4>Run its server from LucidHub (optional)</h4>
+      <h4>Run its server from Jflo Hub (optional)</h4>
       <div className="form-grid">
         <label className="wide">
           <span>Server folder (full path)</span>
@@ -152,7 +152,7 @@ function LaunchFields(p: {
       </div>
       <label className="check">
         <input type="checkbox" checked={p.autostart} onChange={(e) => p.onAutostart(e.target.checked)} disabled={!p.dir} />
-        Start it whenever LucidHub starts, and restart it if it crashes
+        Start it whenever Jflo Hub starts, and restart it if it crashes
       </label>
     </div>
   );
@@ -234,7 +234,7 @@ function GameCard({ game, server, onServerChange }: { game: GameRow; server: Ser
         <div className="setup-box">
           <p className="small">
             The game needs these two lines in its <code>.env</code>.{" "}
-            {managed ? "LucidHub can write them for you — then restart the server." : "Paste them in, then restart the game."} Keep the secret private.
+            {managed ? "Jflo Hub can write them for you — then restart the server." : "Paste them in, then restart the game."} Keep the secret private.
           </p>
           <pre className="mono">{envLines}</pre>
           <div className="row">
@@ -259,10 +259,10 @@ function GameCard({ game, server, onServerChange }: { game: GameRow; server: Ser
               <>
                 <span className={`pill srv-${state}`}>{STATE_LABEL[state]}</span>
                 {live && server?.startedAt && <span className="muted small">up {fmtAgo(server.startedAt).replace(" ago", "")}</span>}
-                {game.autostart && <span className="muted small">· starts with LucidHub</span>}
+                {game.autostart && <span className="muted small">· starts with Jflo Hub</span>}
               </>
             ) : (
-              <span className="muted small">Not run by LucidHub — start it yourself (e.g. its start.bat).</span>
+              <span className="muted small">Not run by Jflo Hub — start it yourself (e.g. its start.bat).</span>
             )}
           </div>
           <div className="row">
@@ -324,9 +324,9 @@ function LaunchEditor({ game, onDone }: { game: GameRow; onDone: () => void }) {
         {game.launchDir && (
           <button
             className="link danger"
-            onClick={() => run(async () => { await api(`/api/games/${game.id}`, { method: "PATCH", body: { launchDir: null, launchCmd: null, autostart: false } }); onDone(); }, "LucidHub won't run this server any more")}
+            onClick={() => run(async () => { await api(`/api/games/${game.id}`, { method: "PATCH", body: { launchDir: null, launchCmd: null, autostart: false } }); onDone(); }, "Jflo Hub won't run this server any more")}
           >
-            Stop running it from LucidHub
+            Stop running it from Jflo Hub
           </button>
         )}
         <button className="btn primary small-btn" disabled={busy} onClick={() => run(async () => { await api(`/api/games/${game.id}`, { method: "PATCH", body: { launchDir: dir, launchCmd: cmd, autostart } }); onDone(); }, "Saved")}>

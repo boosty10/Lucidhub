@@ -668,7 +668,7 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     if (!player || !requireCap(player.user.discordId, "settings", reply)) return;
     const file = backupFile(Number(req.params.id));
     if (!file) return reply.code(404).send({ error: "not_found" });
-    return reply.type("application/octet-stream").header("Content-Disposition", `attachment; filename="lucidhub-${req.params.id}.db"`).send(readFileSync(file));
+    return reply.type("application/octet-stream").header("Content-Disposition", `attachment; filename="jflohub-${req.params.id}.db"`).send(readFileSync(file));
   });
 
   app.post<{ Params: { game: string } }>("/api/play/:game/dev/bots", async (req, reply) => {
@@ -687,16 +687,16 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     return clearBots(game.manifest.id);
   });
 
-  app.get("/play", async (req, reply) => gatePage(req, reply, "/play", "lucid", () => renderDirectory()));
+  app.get("/play", async (req, reply) => gatePage(req, reply, "/play", "jflo", () => renderDirectory()));
   app.get("/play/profile", async (req, reply) => {
-    if (!sessionFromRequest(req)) return sendHtml(reply, renderLogin({ next: "/play/profile", theme: "lucid" }));
+    if (!sessionFromRequest(req)) return sendHtml(reply, renderLogin({ next: "/play/profile", theme: "jflo" }));
     return sendHtml(reply, renderProfile());
   });
 
   for (const loaded of listModules()) {
     for (const prefix of mounts(loaded.game)) {
       const gameId = loaded.game.manifest.id;
-      app.get(prefix, async (req, reply) => gatePage(req, reply, prefix, gameId === "duck-race" ? "duck" : "lucid", () => modulePage(gameId, "home") ?? renderGenericHome(loaded.game)));
+      app.get(prefix, async (req, reply) => gatePage(req, reply, prefix, gameId === "duck-race" ? "duck" : "jflo", () => modulePage(gameId, "home") ?? renderGenericHome(loaded.game)));
       app.get(`${prefix}/lobby`, async (req, reply) => {
         if (!sessionFromRequest(req)) return reply.redirect(prefix);
         return sendHtml(reply, modulePage(gameId, "lobby") ?? renderGenericLobby(loaded.game));
@@ -725,11 +725,11 @@ export async function registerPlayRoutes(app: FastifyInstance) {
   }
 }
 
-function gatePage(req: FastifyRequest, reply: FastifyReply, next: string, theme: "duck" | "lucid", signedIn: () => string) {
+function gatePage(req: FastifyRequest, reply: FastifyReply, next: string, theme: "duck" | "jflo", signedIn: () => string) {
   const error = (req.query as { error?: string }).error;
   if (!sessionFromRequest(req) || error) {
     const lede = theme === "duck"
-      ? "Sign in with Discord to dress your duck and join the lobby. The same login opens the rest of LucidHub."
+      ? "Sign in with Discord to dress your duck and join the lobby. The same login opens the rest of Jflo Hub."
       : "One Discord login for the dashboard and every game on the hub.";
     return sendHtml(reply, renderLogin({ error, next, theme, lede }));
   }

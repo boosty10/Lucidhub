@@ -128,8 +128,8 @@ export class ProcessManager {
       m.state = "running";
       m.ready = true;
       m.startedAt ??= Date.now();
-      m.message = "Was already running when LucidHub started it, so LucidHub took it over. Its log shows only what LucidHub runs.";
-      this.append(m, `--- ${game.name} was already running; LucidHub took it over ---`);
+      m.message = "Was already running when Jflo Hub started it, so Jflo Hub took it over. Its log shows only what Jflo Hub runs.";
+      this.append(m, `--- ${game.name} was already running; Jflo Hub took it over ---`);
       void syncGame(game);
       return;
     }
@@ -201,7 +201,7 @@ export class ProcessManager {
         if (m.child !== child) return;
         m.state = "running";
         m.ready = true;
-        this.append(m, `--- ${game.name} is up and talking to LucidHub ---`);
+        this.append(m, `--- ${game.name} is up and talking to Jflo Hub ---`);
         void syncGame(getGame(game.id) ?? game);
         return;
       }
@@ -227,8 +227,8 @@ export class ProcessManager {
     }
     if (m.restarts.length >= MAX_RESTARTS) {
       m.wanted = false;
-      m.message = `Crashed ${MAX_RESTARTS} times in 10 minutes, so LucidHub stopped restarting it. Check the log.`;
-      raiseAlert(`crashloop:${gameId}`, `**${name}** keeps crashing (${reason}). LucidHub stopped restarting it — check its log in the dashboard.`);
+      m.message = `Crashed ${MAX_RESTARTS} times in 10 minutes, so Jflo Hub stopped restarting it. Check the log.`;
+      raiseAlert(`crashloop:${gameId}`, `**${name}** keeps crashing (${reason}). Jflo Hub stopped restarting it — check its log in the dashboard.`);
       return;
     }
     m.restarts.push(now);
@@ -286,7 +286,7 @@ export class ProcessManager {
       await gameClient.shutdown(game);
     } catch (err) {
       m.state = "running";
-      throw new ServerControlError(`${game.name} wasn't started by LucidHub and didn't accept a stop request (${(err as Error).message}). Close its own window instead.`);
+      throw new ServerControlError(`${game.name} wasn't started by Jflo Hub and didn't accept a stop request (${(err as Error).message}). Close its own window instead.`);
     }
     const deadline = Date.now() + GRACEFUL_STOP_MS;
     while (Date.now() < deadline && (await answers(game))) await new Promise((r) => setTimeout(r, 500));
