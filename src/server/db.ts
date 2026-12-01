@@ -138,6 +138,12 @@ function addColumn(table: string, column: string, definition: string) {
 addColumn("games", "launch_dir", "TEXT");
 addColumn("games", "launch_cmd", "TEXT");
 addColumn("games", "autostart", "INTEGER NOT NULL DEFAULT 0");
+// Hosted-game sessions share the dashboard cookie. These columns are null for dashboard-only logins.
+addColumn("sessions", "csrf", "TEXT");
+addColumn("sessions", "blocked", "TEXT");
+addColumn("sessions", "ip_hash", "TEXT");
+addColumn("sessions", "device_id", "TEXT");
+addColumn("sessions", "dev_ip", "TEXT");
 
 /** Runs fn in a transaction; rolls back if it throws. */
 export function tx<T>(fn: () => T): T {
@@ -205,21 +211,119 @@ export interface Admin {
   avatar: string | null;
 }
 
-const purgeSessionsStmt = db.prepare(`DELETE FROM sessions WHERE expires_at <= ?`);
-const insertSessionStmt = db.prepare(`INSERT INTO sessions (token_hash, discord_id, username, avatar, expires_at) VALUES (?, ?, ?, ?, ?)`);
-const findSessionStmt = db.prepare(`SELECT discord_id, username, avatar FROM sessions WHERE token_hash = ? AND expires_at > ?`);
-const deleteSessionStmt = db.prepare(`DELETE FROM sessions WHERE token_hash = ?`);
+export interface SessionExtras {
+  csrf?: string | null;
+  blocked?: string | null;
+  ipHash?: string | null;
+  deviceId?: string | null;
+  devIp?: string | null;
+}
 
-export function createSession(tokenHash: string, admin: Admin, expiresAt: number) {
+export interface SessionRow extends Admin {
+  csrf: string | null;
+  blocked: string | null;
+  ipHash: string | null;
+  deviceId: string | null;
+  devIp: string | null;
+}
+
+const purgeSessionsStmt = db.prepare(`DELETE FROM sessions WHERE expires_at <= ?`);
+const insertSessionStmt = db.prepare(
+  `INSERT INTO sessions (token_hash, discord_id, username, avatar, expires_at, csrf, blocked, ip_hash, device_id, dev_ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+);
+const findSessionRowStmt = db.prepare(
+  `SELECT discord_id, username, avatar, csrf, blocked, ip_hash, device_id, dev_ip FROM sessions WHERE token_hash = ? AND expires_at > ?`,
+);
+const deleteSessionStmt = db.prepare(`DELETE FROM sessions WHERE token_hash = ?`);
+const deleteOtherSessionsStmt = db.prepare(`DELETE FROM sessions WHERE discord_id = ? AND token_hash != ?`);
+const clearBlockedStmt = db.prepare(`UPDATE sessions SET blocked = NULL WHERE discord_id = ?`);
+
+interface SessionSqlRow {
+  discord_id: string;
+  username: string;
+  avatar: string | null;
+  csrf: string | null;
+  blocked: string | null;
+  ip_hash: string | null;
+  device_id: string | null;
+  dev_ip: string | null;
+}
+
+function toSessionRow(row: SessionSqlRow): SessionRow {
+  return {
+    discordId: row.discord_id,
+    username: row.username,
+    avatar: row.avatar,
+    csrf: row.csrf,
+    blocked: row.blocked,
+    ipHash: row.ip_hash,
+    deviceId: row.device_id,
+    devIp: row.dev_ip,
+  };
+}
+
+export function createSession(tokenHash: string, admin: Admin, expiresAt: number, extras: SessionExtras = {}) {
   purgeSessionsStmt.run(Date.now());
-  insertSessionStmt.run(tokenHash, admin.discordId, admin.username, admin.avatar, expiresAt);
+  insertSessionStmt.run(
+    tokenHash,
+    admin.discordId,
+    admin.username,
+    admin.avatar,
+    expiresAt,
+    extras.csrf ?? null,
+    extras.blocked ?? null,
+    extras.ipHash ?? null,
+    extras.deviceId ?? null,
+    extras.devIp ?? null,
+  );
+}
+
+export function findSessionRow(tokenHash: string): SessionRow | null {
+  const row = findSessionRowStmt.get(tokenHash, Date.now()) as SessionSqlRow | undefined;
+  return row ? toSessionRow(row) : null;
 }
 
 export function findSession(tokenHash: string): Admin | null {
-  const row = findSessionStmt.get(tokenHash, Date.now()) as { discord_id: string; username: string; avatar: string | null } | undefined;
-  return row ? { discordId: row.discord_id, username: row.username, avatar: row.avatar } : null;
+  const row = findSessionRow(tokenHash);
+  return row ? { discordId: row.discordId, username: row.username, avatar: row.avatar } : null;
+}
+
+export function updateSession(tokenHash: string, extras: SessionExtras) {
+  const sets: string[] = [];
+  const vals: (string | null)[] = [];
+  if (extras.csrf !== undefined) {
+    sets.push("csrf = ?");
+    vals.push(extras.csrf);
+  }
+  if (extras.blocked !== undefined) {
+    sets.push("blocked = ?");
+    vals.push(extras.blocked);
+  }
+  if (extras.ipHash !== undefined) {
+    sets.push("ip_hash = ?");
+    vals.push(extras.ipHash);
+  }
+  if (extras.deviceId !== undefined) {
+    sets.push("device_id = ?");
+    vals.push(extras.deviceId);
+  }
+  if (extras.devIp !== undefined) {
+    sets.push("dev_ip = ?");
+    vals.push(extras.devIp);
+  }
+  if (!sets.length) return;
+  vals.push(tokenHash);
+  db.prepare(`UPDATE sessions SET ${sets.join(", ")} WHERE token_hash = ?`).run(...vals);
 }
 
 export function deleteSession(tokenHash: string) {
   deleteSessionStmt.run(tokenHash);
+}
+
+export function deleteOtherSessions(discordId: string, keepHash: string) {
+  deleteOtherSessionsStmt.run(discordId, keepHash);
+}
+
+export function clearBlockedSessions(discordId: string) {
+  clearBlockedStmt.run(discordId);
 }

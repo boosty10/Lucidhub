@@ -58,7 +58,7 @@ export function registerRoutes(app: FastifyInstance, bot: Bot, servers: ProcessM
   // Every /api route except the game webhook is admin-only.
   app.addHook("onRequest", async (req, reply) => {
     const path = req.url.split("?")[0]!;
-    if (!path.startsWith("/api/") || path === "/api/me" || path === "/api/health" || /^\/api\/games\/[^/]+\/webhook$/.test(path)) return;
+    if (!path.startsWith("/api/") || path === "/api/me" || path === "/api/health" || path.startsWith("/api/play") || /^\/api\/games\/[^/]+\/webhook$/.test(path)) return;
     if (!requireAdmin(req, reply)) return reply;
   });
 

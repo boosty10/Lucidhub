@@ -1,7 +1,8 @@
 # Connecting a game to the hub
 
-Any game site (Poker Night today, chess later) plugs into the hub by implementing five HTTP routes
-and one webhook. The hub never reaches into a game's database; it only uses this contract.
+A game that runs as its own site (Poker Night today, chess later) plugs into the hub by implementing five HTTP routes
+and one webhook. Games that run inside the hub, like Duck Race, are a different path: see `docs/ADDING_A_GAME.md`.
+The hub never reaches into a game's database; it only uses this contract.
 
 The hub refers to a game's tournaments, matches or games as **events**. Players are identified by
 their **Discord user ID**, so the game needs Discord login (or some other way to know each player's

@@ -55,6 +55,7 @@ for (const sig of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const) process.
 console.log("");
 console.log("  LucidHub is running");
 console.log(`  Dashboard: ${config.publicUrl}`);
+console.log(`  Duck Race: ${config.publicUrl}/ducks`);
 if (!discordLoginConfigured) console.log("  WARNING: Discord login is not configured yet. See SETUP.md.");
 if (!config.discord.botToken) console.log("  WARNING: DISCORD_BOT_TOKEN is not set, so prizes can't be sent yet. See SETUP.md.");
 if (config.adminDiscordIds.size === 0) console.log("  WARNING: ADMIN_DISCORD_IDS is empty, so nobody can sign in. See SETUP.md.");

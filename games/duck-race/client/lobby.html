@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Lobby — Duck Race</title>
+  <link rel="stylesheet" href="/platform/ducks.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="top" id="header"></header>
+    <div class="eyebrow">Live lobby</div>
+    <h1>Waiting room</h1>
+    <p class="hint">Search, filter, and keep your duck pinned at the top. The host can start even if not everyone is ready. Removing someone later only takes them out of this lobby.</p>
+    <div class="lobby-tools">
+      <input id="search" type="search" placeholder="Search ducks" aria-label="Search ducks">
+      <select id="filter" aria-label="Filter">
+        <option value="all">All</option>
+        <option value="ready">Ready</option>
+        <option value="unready">Not ready</option>
+      </select>
+      <span class="badge" id="readyCount">0 / 0 ready</span>
+    </div>
+    <article class="you-card" id="youCard" hidden></article>
+    <div class="virt-shell">
+      <div id="virt" class="virt-list" role="list"></div>
+    </div>
+    <div class="host-bar">
+      <button class="primary" id="readyBtn">Mark ready</button>
+      <button class="primary" id="startBtn" hidden>Start race</button>
+    </div>
+  </div>
+  <script src="/platform/duck.js"></script>
+  <script type="module">
+    import { header, bindLogout, api, escapeHtml, connectLobby, context } from "/platform/hub-ui.js";
+    const ctx = await context();
+    const base = "/api/play/" + ctx.game.id;
+    const PAGE = 40;
+    let me = null;
+    let lobby = { members: [], total: 0, matched: 0, you: null, readyCount: 0, offset: 0 };
+    let q = "";
+    let filter = "all";
+    const virt = document.getElementById("virt");
+    async function load(offset = 0) {
+      const url = `${base}/lobby?q=${encodeURIComponent(q)}&filter=${encodeURIComponent(filter)}&offset=${offset}&limit=${PAGE}`;
+      lobby = await (await api(url)).json();
+      render();
+    }
+    function paint(canvas, color, acc) {
+      window.DuckArt.paintDuck(canvas, { colorId: color, accessoryId: acc }, 0.7);
+    }
+    function rowHtml(p) {
+      return `<article class="lobby-row ${p.ready ? "ready" : ""} ${p.id === me.id ? "mine" : ""}" data-id="${p.id}" role="listitem">
+        <canvas width="80" height="56" data-color="${p.colorId}" data-acc="${p.accessoryId}"></canvas>
+        <div class="lobby-row-meta">
+          <strong title="${escapeHtml(p.displayName)}">${escapeHtml(p.displayName)}</strong>
+          <small class="${p.ready ? "on" : ""}">${p.ready ? "READY" : "NOT READY"}${p.role && p.role !== "player" ? " · " + p.role.toUpperCase() : ""}</small>
+        </div>
+      </article>`;
+    }
+    function render() {
+      const you = lobby.you;
+      document.getElementById("readyCount").textContent = `${lobby.readyCount || 0} / ${lobby.total || 0} ready`;
+      const youCard = document.getElementById("youCard");
+      if (you) {
+        youCard.hidden = false;
+        youCard.innerHTML = `<div class="eyebrow">You</div>${rowHtml(you)}`;
+        youCard.querySelectorAll("canvas").forEach((c) => paint(c, c.dataset.color, c.dataset.acc));
+      }
+      const members = lobby.members || [];
+      const more = lobby.offset + members.length < (lobby.matched || 0);
+      virt.innerHTML = members.map(rowHtml).join("") + (more ? `<button type="button" class="secondary" id="moreBtn">Show more (${lobby.offset + members.length} of ${lobby.matched})</button>` : "") || '<p class="hint">No ducks match that search.</p>';
+      virt.querySelectorAll("canvas").forEach((c) => paint(c, c.dataset.color, c.dataset.acc));
+      const moreBtn = document.getElementById("moreBtn");
+      if (moreBtn) moreBtn.onclick = () => load(lobby.offset + PAGE);
+      document.getElementById("readyBtn").textContent = you?.ready ? "Unready" : "Mark ready";
+    }
+    const meRes = await api(base + "/me");
+    me = await meRes.json();
+    if (!me || me.error) { location.href = ctx.prefix; throw new Error("auth"); }
+    document.getElementById("header").innerHTML = header(me, "lobby", ctx);
+    bindLogout();
+    document.getElementById("startBtn").hidden = !me.isAdmin;
+    await load(0);
+    let searchTimer;
+    document.getElementById("search").addEventListener("input", (e) => {
+      q = e.target.value.trim();
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => load(0), 120);
+    });
+    document.getElementById("filter").onchange = (e) => { filter = e.target.value; load(0); };
+    document.getElementById("readyBtn").onclick = async () => {
+      const res = await api(base + "/lobby/ready", { method: "POST", body: JSON.stringify({ ready: !lobby.you?.ready }) });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error === "locked" ? "The lobby is locked." : err.error === "blocked" ? "A member of staff still needs to approve your join." : "Could not update ready.");
+        return;
+      }
+      await load(0);
+    };
+    document.getElementById("startBtn").onclick = async () => {
+      const res = await api(base + "/lobby/start", { method: "POST", body: "{}" });
+      const data = await res.json();
+      if (data.id) location.href = ctx.prefix + "/race/" + data.id;
+      else alert(data.error === "need_two" ? "Need at least two ducks in the lobby to start." : data.error === "forbidden" ? "Only an admin can start the race." : "Could not start.");
+    };
+    connectLobby(ctx.game.id, (msg) => {
+      if (msg.type === "lobby") load(lobby.offset || 0);
+      if ((msg.type === "race" || msg.type === "run") && (msg.race?.id || msg.run?.id)) location.href = ctx.prefix + "/race/" + (msg.race?.id || msg.run?.id);
+    });
+  </script>
+</body>
+</html>

@@ -15,6 +15,9 @@ export default defineConfig({
     proxy: {
       "/api": "http://localhost:3100",
       "/auth": "http://localhost:3100",
+      "/play": { target: "http://localhost:3100", ws: true },
+      "/ducks": { target: "http://localhost:3100", ws: true },
+      "/platform": "http://localhost:3100",
     },
   },
 });

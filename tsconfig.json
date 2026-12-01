@@ -25,6 +25,7 @@
   },
   "include": [
     "src",
+    "games",
     "test",
     "scripts",
     "vite.config.ts",
