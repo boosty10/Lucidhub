@@ -153,6 +153,8 @@ function addPlayColumn(table: string, column: string, definition: string) {
 }
 addPlayColumn("play_events", "casual", "INTEGER NOT NULL DEFAULT 0");
 addPlayColumn("play_events", "room_code", "TEXT");
+addPlayColumn("play_events", "champion_id", "TEXT");
+addPlayColumn("play_rooms", "run_id", "TEXT");
 
 export interface PlayUser {
   discordId: string;
@@ -375,7 +377,9 @@ export function saveGameSettings(gameId: string, fields: SettingField[], patch: 
 const insertEvent = db.prepare(
   `INSERT INTO play_events (id, game_id, title, seed, status, payload_json, started_at, casual, room_code) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)`,
 );
-const finishEventStmt = db.prepare(`UPDATE play_events SET status = 'finished', champion = ?, results_json = ?, finished_at = ? WHERE id = ?`);
+const finishEventStmt = db.prepare(
+  `UPDATE play_events SET status = 'finished', champion = ?, champion_id = ?, results_json = ?, finished_at = ? WHERE id = ? AND status != 'finished'`,
+);
 const cancelEventStmt = db.prepare(`UPDATE play_events SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'running'`);
 
 export function insertPlayEvent(
@@ -387,8 +391,15 @@ export function insertPlayEvent(
   insertEvent.run(run.id, gameId, run.title, run.seed, JSON.stringify(payload), run.startedAt, opts.casual ? 1 : 0, opts.roomCode ?? null);
 }
 
-export function finishPlayEvent(id: string, champion: string, results: unknown) {
-  finishEventStmt.run(champion, JSON.stringify(results), Date.now(), id);
+export function finishPlayEvent(id: string, champion: string, championId: string | null, results: unknown) {
+  const info = finishEventStmt.run(champion, championId, JSON.stringify(results), Date.now(), id);
+  return Number(info.changes) > 0;
+}
+
+export function eventRow(gameId: string, id: string) {
+  return db.prepare(`SELECT status, champion, champion_id FROM play_events WHERE game_id = ? AND id = ?`).get(gameId, id) as
+    | { status: string; champion: string | null; champion_id: string | null }
+    | undefined;
 }
 
 export function cancelPlayEvent(id: string) {

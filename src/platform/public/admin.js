@@ -20,8 +20,6 @@ const caps = new Set(overview.caps || []);
 document.getElementById("roleHint").textContent = `Signed in as ${me.role} for ${game.name}. Remove only takes someone out of this lobby. Nobody is banned or kicked from Discord.`;
 
 const tabs = [
-  ["signups", "Live sign-ups"],
-  ["backups", "Backups"],
   ["race", "Race"],
   ["lobby", "Lobby"],
   ["players", "Players"],
@@ -56,8 +54,6 @@ async function post(url, body) {
 }
 
 async function draw() {
-  if (tab === "signups") return drawSignups();
-  if (tab === "backups") return drawBackups();
   if (tab === "race") return drawRace();
   if (tab === "lobby") return drawLobby();
   if (tab === "players") return drawPlayers();
@@ -69,10 +65,13 @@ async function draw() {
 }
 
 let known = new Set();
-async function drawSignups() {
-  const data = await (await api(base + "/admin/signups")).json();
-  const fresh = (data.members || []).filter((m) => !known.has(m.id));
-  if (known.size && data.ping && fresh.length) {
+let signupsReady = false;
+const control = document.getElementById("control");
+async function drawControl() {
+  const signups = await (await api(base + "/admin/signups")).json();
+  const backups = can("settings") ? await (await api("/api/play/admin/backups")).json() : { backups: [] };
+  const fresh = (signups.members || []).filter((m) => !known.has(m.id));
+  if (signupsReady && signups.ping && fresh.length) {
     try {
       const audio = new AudioContext();
       const osc = audio.createOscillator();
@@ -82,25 +81,26 @@ async function drawSignups() {
       osc.stop(audio.currentTime + 0.12);
     } catch { /* autoplay can block the chime */ }
   }
-  known = new Set((data.members || []).map((m) => m.id));
-  panel.innerHTML = `<h2><span class="live-dot"></span> Live sign-ups</h2>
+  signupsReady = true;
+  known = new Set((signups.members || []).map((m) => m.id));
+  const download = can("settings");
+  control.innerHTML = `<h2><span class="live-dot"></span> Live sign-ups</h2>
     <p class="hint">People in the lobby right now. The ping only plays in this browser. It never removes anyone from Discord.</p>
-    <label><input type="checkbox" id="ping"${data.ping ? " checked" : ""}> Ping when someone new sits down</label>
-    <div class="row-list">${(data.members || []).map((m) => `<article class="person"><img alt="" src="${m.avatar}"><strong>${escapeHtml(m.displayName)}</strong><span>${m.ready ? "Ready" : "Waiting"}</span></article>`).join("") || "<p class='hint'>Nobody is in the lobby yet.</p>"}</div>`;
+    <label><input type="checkbox" id="ping"${signups.ping ? " checked" : ""}> Ping when someone new sits down</label>
+    <div class="row-list">${(signups.members || []).map((m) => `<article class="person"><img alt="" src="${m.avatar}"><strong>${escapeHtml(m.displayName)}</strong><span>${m.ready ? "Ready" : "Waiting"}</span></article>`).join("") || "<p class='hint'>Nobody is in the lobby yet.</p>"}</div>
+    ${download ? `<h2 style="margin-top:22px">Database backups</h2>
+    <p class="hint">A daily backup is kept automatically. The newest 14 copies stay, and older files are deleted. Download is the database file, not a Discord action.</p>
+    <button class="primary" id="backupNow" type="button">Back up now</button>
+    <div class="row-list" style="margin-top:12px">${(backups.backups || []).map((row) => `<article class="person"><div><strong>${new Date(row.at).toLocaleString()}</strong><div class="hint">${row.automatic ? "Daily" : "Manual"} · ${row.bytes} bytes</div></div><a href="/api/play/admin/backups/${row.id}">Download</a></article>`).join("") || "<p class='hint'>No backups yet.</p>"}</div>` : ""}`;
   document.getElementById("ping").onchange = async (e) => {
     await api(base + "/admin/signups", { method: "POST", body: JSON.stringify({ ping: e.target.checked }) });
   };
-  clearTimeout(drawSignups._t);
-  drawSignups._t = setTimeout(() => { if (tab === "signups") drawSignups(); }, 3000);
+  const backupNow = document.getElementById("backupNow");
+  if (backupNow) backupNow.onclick = async () => { await api("/api/play/admin/backups", { method: "POST", body: "{}" }); drawControl(); };
+  clearTimeout(drawControl._t);
+  drawControl._t = setTimeout(drawControl, 3000);
 }
-async function drawBackups() {
-  const data = await (await api("/api/play/admin/backups")).json();
-  panel.innerHTML = `<h2>Database backups</h2>
-    <p class="hint">A daily backup is kept automatically. The newest 14 copies stay. Download is the database file, not a Discord action.</p>
-    <button class="primary" id="backupNow" type="button">Back up now</button>
-    <div class="row-list" style="margin-top:12px">${(data.backups || []).map((row) => `<article class="person"><div><strong>${new Date(row.at).toLocaleString()}</strong><div class="hint">${row.automatic ? "Daily" : "Manual"} · ${row.bytes} bytes</div></div><a href="/api/play/admin/backups/${row.id}">Download</a></article>`).join("") || "<p class='hint'>No backups yet.</p>"}</div>`;
-  document.getElementById("backupNow").onclick = async () => { await api("/api/play/admin/backups", { method: "POST", body: "{}" }); drawBackups(); };
-}
+drawControl();
 async function drawRace() {
   const ov = await (await api(base + "/admin/overview")).json();
   const race = ov.race;

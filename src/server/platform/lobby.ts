@@ -9,6 +9,7 @@ import {
   avatarUrl,
   cancelPlayEvent,
   cosmeticsMap,
+  eventRow,
   finishPlayEvent,
   getCosmetics,
   getGameSettings,
@@ -55,6 +56,9 @@ const metas = new Map<string, LobbyMeta>();
 const runs = new Map<string, RunRecord | null>();
 const runsById = new Map<string, RunRecord>();
 const kicked = new Map<string, Set<string>>();
+/** Generation of the current lobby/event. A soft remove only applies to this generation. */
+const eventGeneration = new Map<string, number>();
+const droppedAt = new Map<string, Map<string, number>>();
 const bots = new Map<string, Map<string, BotPlayer>>();
 const sockets = new Map<string, Map<string, Set<WebSocket>>>();
 const pending = new Map<string, Diff[]>();
@@ -72,6 +76,15 @@ function mapOf<T>(store: Map<string, T>, gameId: string, create: () => T): T {
 const lobbyOf = (gameId: string) => mapOf(lobbies, gameId, () => new Map<string, Presence>());
 const metaOf = (gameId: string) => mapOf(metas, gameId, (): LobbyMeta => ({ locked: false, cap: 0, revision: 0 }));
 const kickedOf = (gameId: string) => mapOf(kicked, gameId, () => new Set<string>());
+const generationOf = (gameId: string) => eventGeneration.get(gameId) ?? 0;
+
+function droppedNow(gameId: string, discordId: string) {
+  return droppedAt.get(gameId)?.get(discordId) === generationOf(gameId);
+}
+
+export function bumpEvent(gameId: string) {
+  eventGeneration.set(gameId, generationOf(gameId) + 1);
+}
 const botsOf = (gameId: string) => mapOf(bots, gameId, () => new Map<string, BotPlayer>());
 const socketsOf = (gameId: string) => mapOf(sockets, gameId, () => new Map<string, Set<WebSocket>>());
 
@@ -166,7 +179,15 @@ function send(gameId: string, payload: unknown) {
   }
 }
 
+const broadcasts: { gameId: string; type: string }[] = [];
+
+export function recentBroadcasts() {
+  return broadcasts;
+}
+
 export function broadcast(gameId: string, type: string, payload: Record<string, unknown> = {}) {
+  broadcasts.push({ gameId, type });
+  if (broadcasts.length > 80) broadcasts.shift();
   send(gameId, { type, ...payload });
 }
 
@@ -203,7 +224,7 @@ export function joinLobby(gameId: string, discordId: string, opts: { spectator?:
   const members = fieldMembers(gameId);
   const already = members.some((member) => member.id === discordId);
   const cap = metaOf(gameId).cap;
-  const spectator = !!opts.spectator || kickedOf(gameId).has(discordId) || (cap > 0 && !already && members.length >= cap);
+  const spectator = !!opts.spectator || kickedOf(gameId).has(discordId) || droppedNow(gameId, discordId) || (cap > 0 && !already && members.length >= cap);
   const presence: Presence = { ready: spectator ? false : prev.ready, connected: true, lastSeen: Date.now(), spectator };
   lobbyOf(gameId).set(discordId, presence);
   const member = memberForAccount(gameId, discordId);
@@ -238,11 +259,24 @@ export function setCap(gameId: string, cap: number) {
   return lobbySnapshot(gameId);
 }
 
-/** Drops a player from this lobby only. Their Discord account is left alone. */
+/** Security deny: kept out until a staff member approves that flag. Not a Discord ban. */
 export function removeFromLobby(gameId: string, discordId: string): boolean {
   const known = Boolean(getPlayUser(discordId) || botsOf(gameId).has(discordId));
   if (!known) return false;
   kickedOf(gameId).add(discordId);
+  lobbyOf(gameId).delete(discordId);
+  botsOf(gameId).delete(discordId);
+  queueDiff(gameId, { op: "remove", id: discordId });
+  return true;
+}
+
+/** Soft remove for this lobby or event only. The next event lets them sit again. */
+export function dropForThisEvent(gameId: string, discordId: string): boolean {
+  const known = Boolean(getPlayUser(discordId) || botsOf(gameId).has(discordId));
+  if (!known) return false;
+  const map = droppedAt.get(gameId) ?? new Map<string, number>();
+  map.set(discordId, generationOf(gameId));
+  droppedAt.set(gameId, map);
   lobbyOf(gameId).delete(discordId);
   botsOf(gameId).delete(discordId);
   queueDiff(gameId, { op: "remove", id: discordId });
@@ -324,6 +358,7 @@ export function startRoster(
     broadcast(gameId, "race", { race: { id: created.id } });
     broadcast(gameId, "run", { run: { id: created.id } });
   }
+  if (!opts.casual) bumpEvent(gameId);
   return created;
 }
 
@@ -348,6 +383,7 @@ export function controlRun(gameId: string, action: string, actor: AuditActor) {
     broadcast(gameId, "race_control", { action: "stop" });
     cancelPlayEvent(run.id);
     runs.set(gameId, null);
+    bumpEvent(gameId);
     writeAudit(actor, "race_stop", run.id, gameId, true);
     return { ok: true, race: null, run: null };
   } else if (action === "restart") {
@@ -358,11 +394,18 @@ export function controlRun(gameId: string, action: string, actor: AuditActor) {
 }
 
 export function recordResults(gameId: string, runId: string, champion: string, results: unknown[], actor: AuditActor) {
+  const row = eventRow(gameId, runId);
+  if (!row) return { error: "no_race" as const, status: 404 as const };
+  if (row.status === "finished") return { error: "immutable" as const, status: 409 as const };
   const run = findRun(gameId, runId);
-  if (!run) return false;
-  finishPlayEvent(runId, champion, results.slice(0, 1000));
-  writeAudit(actor, "record_results", champion, gameId, true);
-  return true;
+  if (!run) return { error: "no_race" as const, status: 404 as const };
+  const winner = run.players.find((player) => player.name === champion);
+  if (!winner) return { error: "not_on_roster" as const, status: 400 as const };
+  const wrote = finishPlayEvent(runId, champion, winner.id, results.slice(0, 1000));
+  if (!wrote) return { error: "immutable" as const, status: 409 as const };
+  writeAudit(actor, "record_results", `${champion} (${winner.id})`, gameId, true);
+  bumpEvent(gameId);
+  return { ok: true as const, championId: winner.id };
 }
 
 export function randomizeUnready(gameId: string) {
@@ -475,8 +518,11 @@ export function resetLobby() {
   runs.clear();
   runsById.clear();
   kicked.clear();
+  eventGeneration.clear();
+  droppedAt.clear();
   bots.clear();
   sockets.clear();
   pending.clear();
   timers.clear();
+  broadcasts.length = 0;
 }

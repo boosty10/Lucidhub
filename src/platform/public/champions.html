@@ -23,7 +23,7 @@
     bindLogout();
     const data = await (await api("/api/play/" + ctx.game.id + "/champions")).json();
     const stats = data.stats || {};
-    document.getElementById("stats").innerHTML = `<article class="tile"><b>${stats.championsCrowned ?? 0}</b><span>Champions crowned</span></article><article class="tile"><b>${stats.signedUp ?? 0}</b><span>Players competed</span></article>`;
+    document.getElementById("stats").innerHTML = `<article class="tile"><b>${stats.championsCrowned ?? 0}</b><span>Champions crowned</span></article><article class="tile"><b>${stats.signedUp ?? 0}</b><span>Players competed</span><span class="subline">${stats.inLobby ?? 0} in lobby</span></article>`;
     const latest = document.getElementById("latest");
     if (data.champion) {
       latest.hidden = false;

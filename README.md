@@ -21,8 +21,8 @@ Copy `.env.example` to `.env`. Never commit `.env` or `data/hub.db`.
 
 | | |
 | --- | --- |
-| Sign-in | Discord OAuth, one session cookie (`hub_sid`). `ADMIN_DISCORD_IDS` still gates the dashboard. |
+| Sign-in | Discord OAuth, one session cookie (`hub_sid`). `ADMIN_DISCORD_IDS` gates the dashboard and grants the Duck Race admin role. |
 | Duck Race | `/ducks`, `/ducks/lobby`, `/ducks/race/:id`, `/ducks/admin` |
-| Staff | Owner, admin, and mod. The admin link is server-checked and hidden from players. |
+| Staff | Owner (`OWNER_DISCORD_ID`), admins from `ADMIN_DISCORD_IDS` (defaults to `275422867259260929` and `356910723906928641`), and mods. The admin link is server-checked and hidden from players. |
 | Anti-alt | Salted IP HMAC (`IP_HASH_SALT`), signed device cookie, minimum account age, CSRF on hosted-game writes, login rate limit. |
 | Remove | Drops a player from the lobby only. Nobody is banned or kicked from Discord. |

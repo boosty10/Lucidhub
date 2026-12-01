@@ -52,7 +52,7 @@ export function renderLogin(opts: { error?: string; next: string; theme: "duck" 
     <main class="login-page"><span class="float-duck left" aria-hidden="true">🦆</span><span class="float-duck right" aria-hidden="true">🦆</span>
     <section class="panel login-panel">
       <div class="kicker"><span></span> DUCK RACE TOURNAMENTS <span></span></div>
-      <p class="kicker" style="justify-content:center">MORE THAN JUST A GAME</p>
+      <p class="kicker" style="justify-content:center">MORE THAN GAMES.</p>
       <h1>Play. Compete. <span>Win.</span></h1>
       <div class="kicker" style="justify-content:center">DUCK RACE</div>
       <p class="sub">${opts.lede ?? "Sign in with Discord to dress your duck, take a seat in the lobby, and race for the crown."}</p>
@@ -74,7 +74,7 @@ export function renderDirectory() {
       return `<a class="card" href="${path}"><div class="icon">${manifest.icon}</div><h2>${escapeText(manifest.name)}</h2><p>${escapeText(manifest.description)}</p><div class="meta">${note}</div></a>`;
     })
     .join("");
-  const body = `<div class="watermark">DUCK</div><header class="topbar"><a class="brand" href="/play"><span class="crown">♛</span> Duck <b>Race</b></a><nav><a class="active" href="/play">Lobby</a><a href="/ducks">Play</a><a href="/ducks/leaderboard">Leaderboard</a><a href="/ducks/champions">Champions</a></nav><div class="bar-right"><a class="join" href="https://discord.com" target="_blank" rel="noreferrer">JOIN DISCORD ↗</a></div></header>
+  const body = `<div class="watermark">DUCK</div><header class="topbar"><a class="brand" href="/play"><span class="crown">♛</span> Duck <b>Race</b></a><nav><a href="/ducks/lobby">Lobby</a><a class="active" href="/play">Games</a><a href="/ducks">Play</a><a href="/ducks/leaderboard">Leaderboard</a><a href="/ducks/champions">Champions</a></nav><div class="bar-right"><a class="join" href="https://discord.com" target="_blank" rel="noreferrer">JOIN DISCORD ↗</a></div></header>
     <div class="wrap"><div class="kicker"><i></i> DUCK RACE HUB</div><h1>More than <span>games.</span></h1><p class="sub">One login. A live lobby. A shared-seed race. Pick a game and take a seat.</p><div class="cards">${cards || "<p>No games are listed yet.</p>"}</div></div>`;
   return page("Games — LucidHub", body, "lucid");
 }

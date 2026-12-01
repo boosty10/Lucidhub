@@ -4,7 +4,7 @@
         fast = new URLSearchParams(location.search).get('fast') === '1';
     const HEAT_CAP = 24;
     const spriteCache = new Map();
-    let viewerName = null, followName = null, findQuery = '', findName = '', cheerEnabled = true, hubMode = false;
+    let viewerName = null, followName = null, findQuery = '', findName = '', cheerEnabled = true, hubMode = false, hubCatchUp = 0;
     const perf = {fps: 0, frames: 0, last: 0, ducksDrawn: 0, lastMs: 0, cache: 0};
     const PALETTE = [
         ['sunshine','Sunshine','#f9d23c','#dba624','#e88d27'], ['apricot','Apricot','#f6b77e','#d98651','#b85b31'],
@@ -574,6 +574,10 @@
     }
 
     function overlayCountdown(ms, done) {
+        if (hubCatchUp > 0) {
+            const seconds = ms / 1000;
+            if (hubCatchUp >= seconds) { hubCatchUp -= seconds; done(); return; }
+        }
         $('overlayPause').onclick = () => {
             paused = !paused;
             $('overlayPause').textContent = paused ? 'Resume' : 'Pause'
@@ -662,6 +666,12 @@
         let step = 3;
 
         function next() {
+            if (hubCatchUp >= 1) {
+                hubCatchUp = Math.max(0, hubCatchUp - 3);
+                $('countdown').hidden = true;
+                beginRace();
+                return;
+            }
             if (step <= 0) {
                 $('countdown').hidden = true;
                 beginRace();
@@ -683,10 +693,36 @@
         sound(720, .12, 'triangle'); return true;
     }
     $('standings').addEventListener('click', e => { const button = e.target.closest('[data-cheer]'); if (button) cheer(button.dataset.cheer); });
+    function stepDucks(local, dt, elapsed) {
+        local.racers.forEach(r => {
+            if (r.finish !== null) return;
+            let modifier = 1 + .025*Math.sin(elapsed*.8+r.phase) + ((r.cheerUntil||0)>elapsed ? .18 : 0);
+            if (local.event) modifier *= local.event.name === 'TAILWIND' ? 1.07 : local.event.name === 'HEAD CURRENT' ? .94 : (r.i%2 ? .97 : 1.02);
+            (local.hazards||[]).forEach(h => { if (Math.abs(r.progress-h.m)<5 && Math.abs((r.i+1)/(local.racers.length+1)-h.lane)<.2) { if (h.type === 'whirlpool') modifier *= .83; else if (!h.hit[r.name]) { h.hit[r.name]=true; r.progress=Math.max(0,r.progress-(h.type==='log'?2.2:1.4)); r.slowUntil=elapsed+1; } } });
+            if ((r.slowUntil||0)>elapsed) modifier *= .78;
+            const before = r.progress, distance = 600/r.duration * dt * modifier; r.progress = Math.min(600, r.progress + distance);
+            if (r.progress >= 600) { r.finish = +(elapsed - dt + dt*(600-before)/Math.max(.001,distance)).toFixed(2); quack(); }
+        });
+    }
     function beginRace() {
         state.phase = 'racing'; state.photoFinish = false; scene.heat.photoFinish = false;
         startCrowd(); whistle(); $('hud').hidden = false; $('standingsBox').hidden = false;
         let id = runId, last = null, elapsed = 0, local = scene, recorded = 0, photoChecked = false;
+        if (hubCatchUp > 0) {
+            let left = hubCatchUp;
+            hubCatchUp = 0;
+            while (left > 0 && local.racers.some(r => r.finish === null)) {
+                const dt = Math.min(0.05, left);
+                left -= dt;
+                elapsed += dt;
+                local.seconds = elapsed;
+                if (state.events && local.eventCount < 2 && elapsed >= local.nextEvent) {
+                    local.event = {name: randomItem(['TAILWIND','HEAD CURRENT','CROSSING FLOCK']), until:elapsed+2.7}; local.eventCount++; local.nextEvent = elapsed + 11 + rand()*6;
+                }
+                if (local.event && elapsed > local.event.until) local.event = null;
+                stepDucks(local, dt, elapsed);
+            }
+        }
         function frame(t) {
             if (id !== runId || scene !== local) return;
             if (last === null) last = t;
@@ -698,15 +734,7 @@
                 }
                 if (local.event && elapsed > local.event.until) local.event = null;
                 $('eventBanner').hidden = !local.event; $('eventBanner').textContent = local.event ? local.event.name : '';
-                local.racers.forEach(r => {
-                    if (r.finish !== null) return;
-                    let modifier = 1 + .025*Math.sin(elapsed*.8+r.phase) + ((r.cheerUntil||0)>elapsed ? .18 : 0);
-                    if (local.event) modifier *= local.event.name === 'TAILWIND' ? 1.07 : local.event.name === 'HEAD CURRENT' ? .94 : (r.i%2 ? .97 : 1.02);
-                    (local.hazards||[]).forEach(h => { if (Math.abs(r.progress-h.m)<5 && Math.abs((r.i+1)/(local.racers.length+1)-h.lane)<.2) { if (h.type === 'whirlpool') modifier *= .83; else if (!h.hit[r.name]) { h.hit[r.name]=true; r.progress=Math.max(0,r.progress-(h.type==='log'?2.2:1.4)); r.slowUntil=elapsed+1; } } });
-                    if ((r.slowUntil||0)>elapsed) modifier *= .78;
-                    const before = r.progress, distance = 600/r.duration * dt * modifier; r.progress = Math.min(600, r.progress + distance);
-                    if (r.progress >= 600) { r.finish = +(elapsed - dt + dt*(600-before)/Math.max(.001,distance)).toFixed(2); quack(); }
-                });
+                stepDucks(local, dt, elapsed);
                 if (elapsed-recorded >= .04) { local.history.push({elapsed,camera:local.camera,progress:local.racers.map(r=>r.progress)}); while(local.history.length && elapsed-local.history[0].elapsed>3) local.history.shift(); recorded=elapsed; }
             }
             let ordered = [...local.racers].sort((a,b) => (a.finish!==null && b.finish!==null ? a.finish-b.finish : b.progress-a.progress));
@@ -1073,6 +1101,8 @@
             drawList = must.concat(rest.slice(0, Math.max(0, DRAW_CAP - must.length)));
         }
         perf.ducksDrawn = drawList.length;
+        const spread = order.length ? order[0].progress - order[order.length - 1].progress : 999;
+        const pack = s.racers.length > 8 && spread < 40;
         drawList.forEach(({r, i, x}) => {
             let depth = (i + 1) / (s.racers.length + 1),
                 y = h * (.48 + depth * .43) + Math.sin(t * .004 + r.phase) * 4,
@@ -1088,6 +1118,9 @@
             let rank = order.indexOf(r) + 1,
                 leader = rank === 1,
                 isYou = r.name === viewerName;
+            if (pack && !isYou && rank > 3) return;
+            const lift = (i % 4) * 14;
+            y -= lift;
             ctx.font = 'bold 12px Nunito, system-ui, sans-serif';
             let tw = ctx.measureText(name).width,
                 bw = tw + 40;
@@ -1413,6 +1446,7 @@
                 if (look) setLook(name, {colorId: look.colorId, accessoryId: look.accessoryId});
             });
             if (data.seed != null) this.setSeed(data.seed);
+            hubCatchUp = (!data.replay && data.startedAt && !data.paused) ? Math.max(0, ((Number(data.serverNow) || Date.now()) - Number(data.startedAt)) / 1000) : 0;
             ensureRaceChrome();
             return startFromLobby({keepLooks:true});
         },

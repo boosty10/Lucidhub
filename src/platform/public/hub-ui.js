@@ -62,6 +62,7 @@ export function header(me, active, ctx) {
   return `<a class="brand" href="${prefix}"><span class="crown" aria-hidden="true">♛</span><span>Duck <b>Race</b></span></a>
     <nav>
       ${item(`${prefix}/lobby`, "lobby", "Lobby")}
+      ${item("/play", "games", "Games")}
       ${item(prefix, "duck", "Play")}
       ${item(`${prefix}/leaderboard`, "board", "Leaderboard")}
       ${item(`${prefix}/champions`, "champs", "Champions")}

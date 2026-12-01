@@ -28,6 +28,11 @@
         <label><input id="fillBots" type="checkbox" checked> Fill empty seats with bots</label>
         <button class="primary" id="roomBtn" type="button">+ Create room</button>
         <p class="hint" id="roomCode"></p>
+        <section id="roomPanel" class="panel" hidden>
+          <h2 id="roomHeading">Room</h2>
+          <p id="roomMembers" class="hint"></p>
+          <button class="primary" id="roomStart" hidden type="button">Start</button>
+        </section>
       </section>
       <section class="panel play-card">
         <div class="icon">🔑</div>
@@ -128,15 +133,41 @@
       if (id) location.href = ctx.prefix + "/race/" + id + (speed === "fast" || data.race?.speed === "fast" ? "?fast=1" : "");
       else alert(data.error || "Could not start practice.");
     };
+    let roomTimer = 0;
+    async function watchRoom(code) {
+      clearInterval(roomTimer);
+      const panel = document.getElementById("roomPanel");
+      panel.hidden = false;
+      document.getElementById("roomHeading").textContent = code;
+      const tick = async () => {
+        const view = await (await api(`${base}/rooms/${encodeURIComponent(code)}`)).json();
+        if (!view || view.error) return;
+        document.getElementById("roomMembers").textContent = (view.members || []).map((member) => member.displayName).join(", ") || "Waiting for ducks";
+        const start = document.getElementById("roomStart");
+        start.hidden = !view.youAreHost || view.status !== "open";
+        start.onclick = async () => {
+          const res = await api(`${base}/rooms/${encodeURIComponent(code)}/start`, { method: "POST", body: "{}" });
+          const data = await res.json();
+          const id = data.runId || data.id;
+          if (id) location.href = ctx.prefix + "/race/" + id + (view.speed === "fast" ? "?fast=1" : "");
+          else alert(data.error || "Could not start the room.");
+        };
+        if (view.runId) location.href = ctx.prefix + "/race/" + view.runId + (view.speed === "fast" ? "?fast=1" : "");
+      };
+      await tick();
+      roomTimer = setInterval(tick, 2000);
+    }
     document.getElementById("roomBtn").onclick = async () => {
       const res = await api(base + "/rooms", { method: "POST", body: JSON.stringify({ kind: "private", seats: Number(document.getElementById("seats").value) || 8, speed, fillBots: document.getElementById("fillBots").checked, botCount: 0 }) });
       const data = await res.json();
       document.getElementById("roomCode").textContent = data.room?.code ? `Room code ${data.room.code}` : (data.error || "Could not create a room.");
+      if (data.room?.code) watchRoom(data.room.code);
     };
     document.getElementById("joinBtn").onclick = async () => {
       const res = await api(base + "/rooms/join", { method: "POST", body: JSON.stringify({ code: document.getElementById("joinCode").value }) });
       const data = await res.json();
       document.getElementById("joinStatus").textContent = data.room?.code ? `Joined ${data.room.code}` : (data.error || "No room with that code.");
+      if (data.room?.code) watchRoom(data.room.code);
     };
     document.getElementById("save").onclick = async () => {
       const body = { displayName: document.getElementById("displayName").value, colorId: look.colorId, accessoryId: look.accessoryId };

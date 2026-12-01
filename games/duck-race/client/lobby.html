@@ -103,11 +103,15 @@
         youCard.querySelectorAll("canvas").forEach((c) => paint(c, c.dataset.color, c.dataset.acc));
       }
       const members = lobby.members || [];
-      const more = lobby.offset + members.length < (lobby.matched || 0);
-      virt.innerHTML = members.map(rowHtml).join("") + (more ? `<button type="button" class="secondary" id="moreBtn">Show more (${lobby.offset + members.length} of ${lobby.matched})</button>` : "") || '<p class="hint">No ducks match that search.</p>';
+      const page = Math.floor((lobby.offset || 0) / PAGE) + 1;
+      const pages = Math.max(1, Math.ceil((lobby.matched || 0) / PAGE));
+      const pager = `<div class="host-bar"><button type="button" class="secondary" id="prevBtn"${lobby.offset <= 0 ? " disabled" : ""}>Previous</button><span class="badge">Page ${page} of ${pages}</span><button type="button" class="secondary" id="nextBtn"${lobby.offset + members.length >= (lobby.matched || 0) ? " disabled" : ""}>Next</button></div>`;
+      virt.innerHTML = members.length ? members.map(rowHtml).join("") + pager : '<p class="hint">No ducks match that search.</p>';
       virt.querySelectorAll("canvas").forEach((c) => paint(c, c.dataset.color, c.dataset.acc));
-      const moreBtn = document.getElementById("moreBtn");
-      if (moreBtn) moreBtn.onclick = () => load(lobby.offset + PAGE);
+      const prevBtn = document.getElementById("prevBtn");
+      const nextBtn = document.getElementById("nextBtn");
+      if (prevBtn) prevBtn.onclick = () => load(Math.max(0, lobby.offset - PAGE));
+      if (nextBtn) nextBtn.onclick = () => load(lobby.offset + PAGE);
       document.getElementById("readyBtn").textContent = you?.ready ? "Unready" : "Mark ready";
     }
     const meRes = await api(base + "/me");
@@ -148,11 +152,11 @@
       const hub = await (await api(base + "/hub")).json();
       const s = hub.stats || {};
       document.getElementById("tiles").innerHTML = [
-        [`${s.online ?? 0}`, "Online now"],
-        [`${s.signedUp ?? 0}`, "Players signed up"],
-        [`${s.racesPlayed ?? 0}`, "Races played"],
-        [`${s.championsCrowned ?? 0}`, "Champions crowned"],
-      ].map(([n, label]) => `<article class="tile"><b>${n}</b><span>${label}</span></article>`).join("");
+        [`${s.online ?? 0}`, "Online now", ""],
+        [`${s.signedUp ?? 0}`, "Players signed up", `${s.inLobby ?? 0} in lobby`],
+        [`${s.racesPlayed ?? 0}`, "Races played", ""],
+        [`${s.championsCrowned ?? 0}`, "Champions crowned", ""],
+      ].map(([n, label, extra]) => `<article class="tile"><b>${n}</b><span>${label}</span>${extra ? `<span class="subline">${extra}</span>` : ""}</article>`).join("");
       document.getElementById("nextTitle").textContent = hub.nextEvent?.title || "Next race";
       document.getElementById("nextMeta").textContent = `${hub.nextEvent?.ready || 0} ready · ${hub.nextEvent?.inLobby || 0} in the lobby`;
       const banner = document.getElementById("champBanner");
@@ -163,16 +167,29 @@
       document.getElementById("leaders").innerHTML = (hub.leaders || []).map((row, i) => `<article class="person"><b>${i === 0 ? "♛" : i + 1}</b><img alt="" src="${row.avatar}"><div><strong>${escapeHtml(row.name)}</strong><div>${(row.badges || []).map(badge).join(" ")}</div></div><span style="margin-left:auto">${row.wins} win · ${row.winRate}%</span></article>`).join("") || `<p class="hint">No finished races yet.</p>`;
       document.getElementById("archive").innerHTML = (hub.archive || []).map((row) => `<article class="archive-card"><div><strong>${escapeHtml(row.title || "Duck Race")}</strong><div class="hint">${row.registered} registered · ${escapeHtml(String(row.finalMode || "brawl"))}</div></div><span class="pill done">${row.status === "completed" ? "Completed" : escapeHtml(row.status)}</span><span>Champion: ${escapeHtml(row.champion || "—")}</span><a href="${ctx.prefix}/race/${row.id}">View bracket</a></article>`).join("") || `<p class="hint">The archive fills in after a race.</p>`;
     }
-    async function paintChat() {
-      const data = await (await api(base + "/chat")).json();
-      const log = document.getElementById("chatLog");
-      log.innerHTML = (data.messages || []).map((msg) => `<p class="msg"><img class="avatar" alt="" src="${msg.avatar}"> <b>${escapeHtml(msg.username)}</b> ${(msg.badges || []).map(badge).join(" ")}<br>${escapeHtml(msg.body)} <small>${new Date(msg.at).toLocaleTimeString()}</small>${me.isStaff && msg.role !== "owner" ? ` <button type="button" class="link" data-del="${msg.id}">Delete</button>` : ""}</p>`).join("");
+    function msgHtml(msg) {
+      return `<p class="msg" data-id="${msg.id}"><img class="avatar" alt="" src="${msg.avatar}"> <b>${escapeHtml(msg.username)}</b> ${(msg.badges || []).map(badge).join(" ")}<br>${escapeHtml(msg.body)} <small>${new Date(msg.at).toLocaleTimeString()}</small>${me.isStaff && msg.role !== "owner" ? ` <button type="button" class="link" data-del="${msg.id}">Delete</button>` : ""}</p>`;
+    }
+    function bindDeletes(log) {
       log.querySelectorAll("[data-del]").forEach((btn) => {
         btn.onclick = async () => {
           await api(`${base}/chat/${btn.dataset.del}`, { method: "DELETE" });
-          paintChat();
+          btn.closest(".msg")?.remove();
         };
       });
+    }
+    function appendChat(msg) {
+      const log = document.getElementById("chatLog");
+      if (!msg || log.querySelector(`[data-id="${msg.id}"]`)) return;
+      log.insertAdjacentHTML("beforeend", msgHtml(msg));
+      bindDeletes(log);
+      log.scrollTop = log.scrollHeight;
+    }
+    async function paintChat() {
+      const data = await (await api(base + "/chat")).json();
+      const log = document.getElementById("chatLog");
+      log.innerHTML = (data.messages || []).map(msgHtml).join("");
+      bindDeletes(log);
     }
     document.getElementById("emoji").onclick = () => {
       const input = document.getElementById("chatInput");
@@ -186,12 +203,16 @@
       e.preventDefault();
       const input = document.getElementById("chatInput");
       const res = await api(base + "/chat", { method: "POST", body: JSON.stringify({ text: input.value }) });
-      if (res.ok) input.value = "";
-      paintChat();
+      if (res.ok) {
+        input.value = "";
+        const data = await res.json();
+        if (data.message) appendChat(data.message);
+      }
     };
     connectLobby(ctx.game.id, (msg) => {
       if (msg.type === "lobby") load(lobby.offset || 0);
-      if (msg.type === "chat") paintChat();
+      if (msg.type === "chat" && msg.message) appendChat(msg.message);
+      else if (msg.type === "chat" && msg.removed) document.querySelector(`#chatLog [data-id="${msg.removed}"]`)?.remove();
       if ((msg.type === "race" || msg.type === "run") && (msg.race?.id || msg.run?.id)) location.href = ctx.prefix + "/race/" + (msg.race?.id || msg.run?.id);
     });
     paintHub();

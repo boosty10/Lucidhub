@@ -2,7 +2,7 @@
 // Muting and deleting only affect lobby chat. They never ban or kick a Discord account.
 
 import { randomBytes } from "node:crypto";
-import { mkdirSync, statSync } from "node:fs";
+import { mkdirSync, statSync, unlinkSync } from "node:fs";
 import { resolve } from "node:path";
 import { db } from "../db.ts";
 import { config, ROOT } from "../config.ts";
@@ -38,6 +38,7 @@ interface EventSql {
   seed: number | null;
   status: string;
   champion: string | null;
+  champion_id: string | null;
   started_at: number;
   finished_at: number | null;
   payload_json: string;
@@ -48,7 +49,7 @@ interface EventSql {
 function eventsFor(gameId: string): EventSql[] {
   return db
     .prepare(
-      `SELECT id, title, seed, status, champion, started_at, finished_at, payload_json, casual, room_code
+      `SELECT id, title, seed, status, champion, champion_id, started_at, finished_at, payload_json, casual, room_code
        FROM play_events WHERE game_id = ? ORDER BY started_at DESC`,
     )
     .all(gameId) as unknown as EventSql[];
@@ -73,7 +74,7 @@ export function gameStats(gameId: string) {
     inLobby: members.length,
     signedUp,
     racesPlayed: finished.length,
-    championsCrowned: new Set(finished.map((row) => row.champion)).size,
+    championsCrowned: new Set(finished.map((row) => row.champion_id || row.champion)).size,
   };
 }
 
@@ -100,7 +101,8 @@ export function standings(gameId: string): Standing[] {
       const entry = byId.get(player.id) ?? { id: player.id, name: player.name, wins: 0, races: 0, winRate: 0, streak: 0, lastWinAt: null, recent: [] };
       entry.name = player.name || entry.name;
       entry.races += 1;
-      const won = player.name === row.champion;
+      const winnerId = row.champion_id || players.find((entry) => entry.name === row.champion)?.id || null;
+      const won = winnerId ? player.id === winnerId : player.name === row.champion;
       if (won) {
         entry.wins += 1;
         entry.lastWinAt = row.finished_at;
@@ -133,11 +135,11 @@ export function currentChampion(gameId: string) {
   const row = eventsFor(gameId).find((item) => item.casual !== 1 && item.status === "finished" && item.champion);
   if (!row?.champion) return null;
   const players = payloadOf(row.payload_json).players ?? [];
-  const winner = players.find((player) => player.name === row.champion);
+  const winner = players.find((player) => player.id === row.champion_id) ?? players.find((player) => player.name === row.champion);
   const board = standings(gameId);
   const standing = board.find((item) => item.id === winner?.id || item.name === row.champion);
   return {
-    name: row.champion,
+    name: winner?.name ?? row.champion,
     id: winner?.id ?? null,
     eventId: row.id,
     title: row.title,
@@ -217,6 +219,13 @@ function badgesFor(gameId: string, discordId: string, name: string) {
   return { badges: list, name };
 }
 
+export function canAccessChat(gameId: string, room: string, discordId: string) {
+  if (!room || room === "main") return true;
+  const roomRow = readRoom(room);
+  if (!roomRow || roomRow.gameId !== gameId) return false;
+  return membersOf(room).some((member) => member.discord_id === discordId);
+}
+
 export function listChat(gameId: string, room = "main", limit = 80) {
   const rows = db
     .prepare(
@@ -241,6 +250,7 @@ export function listChat(gameId: string, room = "main", limit = 80) {
 }
 
 export function postChat(gameId: string, user: PlayUser, text: string, room = "main") {
+  if (!canAccessChat(gameId, room, user.discordId)) return { error: "not_member", status: 403 as const };
   const muted = db.prepare(`SELECT 1 AS n FROM play_chat_mutes WHERE game_id = ? AND discord_id = ?`).get(gameId, user.discordId) as { n: number } | undefined;
   if (muted) return { error: "muted", status: 403 as const };
   if (chatLimited(user.discordId)) return { error: "rate", status: 429 as const };
@@ -268,7 +278,7 @@ export function postChat(gameId: string, user: PlayUser, text: string, room = "m
     badges: badgesFor(gameId, user.discordId, user.displayName).badges,
     role: roleOf(user.discordId),
   };
-  broadcast(gameId, "chat", { message });
+  if (room === "main") broadcast(gameId, "chat", { message });
   return { message };
 }
 
@@ -281,7 +291,12 @@ export function deleteChat(gameId: string, id: number, actor: AuditActor) {
   return true;
 }
 
-export function muteChat(gameId: string, discordId: string, actor: AuditActor) {
+export function muteChat(gameId: string, discordId: string, actor: AuditActor, muted = true) {
+  if (!muted) {
+    db.prepare(`DELETE FROM play_chat_mutes WHERE game_id = ? AND discord_id = ?`).run(gameId, discordId);
+    writeAudit(actor, "chat_unmute", discordId, gameId, true);
+    return { ok: true as const, muted: false as const };
+  }
   if (roleOf(discordId) === "owner") return { error: "cannot_mute_owner", status: 403 as const };
   db.prepare(
     `INSERT INTO play_chat_mutes (game_id, discord_id, muted_by, at) VALUES (?, ?, ?, ?)
@@ -312,11 +327,12 @@ export interface RoomRow {
   fillBots: boolean;
   status: string;
   createdAt: number;
+  runId: string | null;
 }
 
 function readRoom(code: string): RoomRow | null {
   const row = db
-    .prepare(`SELECT code, game_id, host_id, kind, seats, speed, skill, bot_count, fill_bots, status, created_at FROM play_rooms WHERE code = ?`)
+    .prepare(`SELECT code, game_id, host_id, kind, seats, speed, skill, bot_count, fill_bots, status, created_at, run_id FROM play_rooms WHERE code = ?`)
     .get(code) as
     | {
         code: string;
@@ -330,6 +346,7 @@ function readRoom(code: string): RoomRow | null {
         fill_bots: number;
         status: string;
         created_at: number;
+        run_id: string | null;
       }
     | undefined;
   if (!row) return null;
@@ -345,6 +362,7 @@ function readRoom(code: string): RoomRow | null {
     fillBots: row.fill_bots === 1,
     status: row.status,
     createdAt: row.created_at,
+    runId: row.run_id,
   };
 }
 
@@ -400,7 +418,7 @@ export function createRoom(
   const mod = getModule(gameId);
   if (!mod) return { error: "unknown_game", status: 404 as const };
   const kind = input.kind === "practice" ? "practice" : "private";
-  const seats = Math.max(2, Math.min(mod.manifest.maxPlayers, Number(input.seats) || (kind === "practice" ? 8 : 8)));
+  const seats = Math.max(2, Math.min(32, Number(input.seats) || 8));
   const speed = ["slow", "normal", "fast"].includes(String(input.speed)) ? String(input.speed) : "normal";
   const skill = ["easy", "normal", "hard"].includes(String(input.skill)) ? String(input.skill) : "normal";
   const botCount = Math.max(0, Math.min(seats - 1, Number(input.botCount) || (kind === "practice" ? 7 : 0)));
@@ -461,8 +479,19 @@ export function startRoom(gameId: string, host: PlayUser, code: string) {
     announce: false,
   });
   if ("error" in started) return started;
-  db.prepare(`UPDATE play_rooms SET status = 'running' WHERE code = ?`).run(room.code);
-  return { ...started, code: room.code, speed: room.speed, casual: true };
+  db.prepare(`UPDATE play_rooms SET status = 'running', run_id = ? WHERE code = ?`).run(started.id, room.code);
+  broadcast(gameId, "room", { code: room.code, runId: started.id });
+  return { ...started, code: room.code, speed: room.speed, casual: true, runId: started.id };
+}
+
+export function describeRoom(gameId: string, code: string, viewerId: string) {
+  const room = readRoom(code.trim().toUpperCase());
+  if (!room || room.gameId !== gameId) return null;
+  const members = membersOf(room.code).map((member) => {
+    const user = getPlayUser(member.discord_id);
+    return { id: member.discord_id, displayName: member.display_name, avatar: avatarUrl(member.discord_id, user?.avatar ?? null), host: member.discord_id === room.hostId };
+  });
+  return { ...room, members, youAreHost: room.hostId === viewerId, youAreMember: members.some((member) => member.id === viewerId) };
 }
 
 export function getStoredRun(gameId: string, id: string) {
@@ -480,6 +509,13 @@ export function getStoredRun(gameId: string, id: string) {
     startedAt: row.started_at,
     paused: false,
     looks: payload.looks,
+    finalMode: payload.settings?.finalMode,
+    hazards: payload.settings?.hazards,
+    events: payload.settings?.events,
+    chaos: payload.settings?.chaos,
+    cheerEnabled: payload.settings?.cheer,
+    groups: payload.settings?.groups,
+    luckyLosers: payload.settings?.luckyLosers,
     replay: true,
     champion: row.champion,
     casual: row.casual === 1,
@@ -495,7 +531,7 @@ function backupFolder() {
 
 export function createBackup(note: string, automatic: boolean) {
   const dir = backupFolder();
-  const file = resolve(dir, `hub-${Date.now()}.db`);
+  const file = resolve(dir, `hub-${Date.now()}-${randomBytes(3).toString("hex")}.db`);
   const escaped = file.replaceAll("'", "''");
   db.exec(`VACUUM INTO '${escaped}'`);
   const bytes = statSync(file).size;
@@ -504,7 +540,14 @@ export function createBackup(note: string, automatic: boolean) {
   if (extras.length > 14) {
     const drop = extras.slice(14);
     const remove = db.prepare(`DELETE FROM play_backups WHERE id = ?`);
-    for (const row of drop) remove.run(row.id);
+    for (const row of drop) {
+      remove.run(row.id);
+      try {
+        unlinkSync(row.path);
+      } catch {
+        /* already gone */
+      }
+    }
   }
   return { id: Number(info.lastInsertRowid), at: Date.now(), note, automatic, bytes, path: file };
 }
