@@ -308,11 +308,17 @@ export function muteChat(gameId: string, discordId: string, actor: AuditActor, m
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-function roomCode() {
+function roomTag(gameId: string) {
+  const explicit = getModule(gameId)?.manifest.roomPrefix;
+  const raw = explicit || (gameId === "duck-race" ? "DUCK" : gameId.split("-")[0] || "ROOM");
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "ROOM";
+}
+
+function roomCode(gameId: string) {
   const bytes = randomBytes(4);
   let tail = "";
   for (let i = 0; i < 4; i++) tail += CODE_ALPHABET[bytes[i]! % CODE_ALPHABET.length];
-  return `DUCK-${tail}`;
+  return `${roomTag(gameId)}-${tail}`;
 }
 
 export interface RoomRow {
@@ -418,13 +424,14 @@ export function createRoom(
   const mod = getModule(gameId);
   if (!mod) return { error: "unknown_game", status: 404 as const };
   const kind = input.kind === "practice" ? "practice" : "private";
-  const seats = Math.max(2, Math.min(32, Number(input.seats) || 8));
+  const hardCap = Math.min(32, mod.manifest.maxPlayers);
+  const seats = Math.max(2, Math.min(hardCap, Number(input.seats) || Math.min(8, hardCap)));
   const speed = ["slow", "normal", "fast"].includes(String(input.speed)) ? String(input.speed) : "normal";
   const skill = ["easy", "normal", "hard"].includes(String(input.skill)) ? String(input.skill) : "normal";
   const botCount = Math.max(0, Math.min(seats - 1, Number(input.botCount) || (kind === "practice" ? 7 : 0)));
   const fillBots = kind === "private" ? Boolean(input.fillBots) : false;
-  let code = roomCode();
-  while (readRoom(code)) code = roomCode();
+  let code = roomCode(gameId);
+  while (readRoom(code)) code = roomCode(gameId);
   db.prepare(
     `INSERT INTO play_rooms (code, game_id, host_id, kind, seats, speed, skill, bot_count, fill_bots, status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`,

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>UNO — JFLO Games</title>
+  <link rel="stylesheet" href="/platform/theme.css">
+  <link rel="stylesheet" href="/play/uno/assets/uno.css">
+</head>
+<body>
+  <div class="orb one"></div><div class="orb two"></div><div class="watermark">UNO</div>
+  <header class="top" id="header"></header>
+  <div class="shell wide uno-page">
+    <p id="notice" class="error" hidden></p>
+    <div id="board"></div>
+  </div>
+  <script type="module">
+    import { mountTable } from "/play/uno/assets/table.js";
+    mountTable(document.getElementById("board"));
+  </script>
+</body>
+</html>

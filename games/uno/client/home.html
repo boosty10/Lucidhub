@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>UNO — JFLO Games</title>
+  <link rel="stylesheet" href="/platform/theme.css">
+  <link rel="stylesheet" href="/play/uno/assets/uno.css">
+</head>
+<body>
+  <div class="orb one"></div><div class="orb two"></div><div class="watermark">UNO</div>
+  <div class="shell uno-page">
+    <header class="top" id="header"></header>
+    <div class="kicker"><i></i> JFLO Games</div>
+    <h1>Play <span>UNO</span></h1>
+    <p class="sub">Same Discord login as the rest of the hub. A private room is a casual table. The lobby table is the one that lands on the leaderboard.</p>
+    <div class="play-cards">
+      <section class="panel play-card">
+        <div class="icon">🤖</div>
+        <h2>Practice</h2>
+        <p class="hint">Sit down with bots and play a real hand.</p>
+        <label>Bots <input id="botCount" type="number" min="1" max="9" value="1"></label>
+        <button class="primary" id="practiceBtn" type="button">Play now</button>
+      </section>
+      <section class="panel play-card">
+        <div class="icon">🔒</div>
+        <h2>Private room</h2>
+        <label>Seats <input id="seats" type="number" min="2" max="10" value="4"></label>
+        <label><input id="fillBots" type="checkbox"> Fill empty seats with bots</label>
+        <button class="primary" id="roomBtn" type="button">Create room</button>
+        <p class="room-code" id="roomCode"></p>
+      </section>
+      <section class="panel play-card">
+        <div class="icon">🔑</div>
+        <h2>Join with a code</h2>
+        <label>Code <input id="joinCode" placeholder="UNO-XXXX" maxlength="12"></label>
+        <button class="primary" id="joinBtn" type="button">Join</button>
+        <p class="hint" id="joinStatus"></p>
+      </section>
+    </div>
+    <section id="roomPanel" class="panel" hidden>
+      <div class="kicker">Room</div>
+      <h2 id="roomHeading">Waiting</h2>
+      <p id="roomMembers" class="hint"></p>
+      <div class="actions"><button class="primary" id="roomStart" hidden type="button">Deal the cards</button><a class="secondary" id="lobbyLink" href="/play/uno/lobby">Tournament lobby</a></div>
+    </section>
+  </div>
+  <script type="module">
+    import { header, bindLogout, api, context } from "/platform/hub-ui.js";
+    const ctx = await context();
+    const base = "/api/play/" + ctx.game.id;
+    document.getElementById("lobbyLink").href = ctx.prefix + "/lobby";
+    const me = await (await api(base + "/me")).json();
+    if (!me || me.error) { location.href = ctx.prefix; throw new Error("auth"); }
+    document.getElementById("header").innerHTML = header(me, "duck", ctx);
+    bindLogout();
+    function go(id) { if (id) location.href = ctx.prefix + "/run/" + id; }
+    document.getElementById("practiceBtn").onclick = async () => {
+      const res = await api(base + "/rooms", { method: "POST", body: JSON.stringify({ kind: "practice", botCount: Number(document.getElementById("botCount").value) || 1, seats: 10 }) });
+      const data = await res.json();
+      go(data.race?.id || data.id);
+      if (!data.race?.id && !data.id) alert(data.error || "Could not start practice.");
+    };
+    let roomTimer = 0;
+    async function watchRoom(code) {
+      clearInterval(roomTimer);
+      const panel = document.getElementById("roomPanel");
+      panel.hidden = false;
+      document.getElementById("roomHeading").textContent = code;
+      const tick = async () => {
+        const view = await (await api(`${base}/rooms/${encodeURIComponent(code)}`)).json();
+        if (!view || view.error) return;
+        document.getElementById("roomMembers").textContent = (view.members || []).map((member) => member.displayName + (member.host ? " (host)" : "")).join(", ") || "Waiting for players";
+        const start = document.getElementById("roomStart");
+        start.hidden = !view.youAreHost || view.status !== "open";
+        start.onclick = async () => {
+          const res = await api(`${base}/rooms/${encodeURIComponent(code)}/start`, { method: "POST", body: "{}" });
+          const data = await res.json();
+          if (data.runId || data.id) go(data.runId || data.id);
+          else alert(data.error === "need_two" ? "Need at least two players." : data.error || "Could not deal.");
+        };
+        if (view.runId) go(view.runId);
+      };
+      await tick();
+      roomTimer = setInterval(tick, 2000);
+    }
+    document.getElementById("roomBtn").onclick = async () => {
+      const seats = Number(document.getElementById("seats").value) || 4;
+      const res = await api(base + "/rooms", { method: "POST", body: JSON.stringify({ kind: "private", seats, fillBots: document.getElementById("fillBots").checked, botCount: 0 }) });
+      const data = await res.json();
+      document.getElementById("roomCode").textContent = data.room?.code || data.error || "Could not create a room.";
+      if (data.room?.code) watchRoom(data.room.code);
+    };
+    document.getElementById("joinBtn").onclick = async () => {
+      const res = await api(base + "/rooms/join", { method: "POST", body: JSON.stringify({ code: document.getElementById("joinCode").value }) });
+      const data = await res.json();
+      document.getElementById("joinStatus").textContent = data.room?.code ? "Joined " + data.room.code : (data.error || "No room with that code.");
+      if (data.room?.code) watchRoom(data.room.code);
+    };
+  </script>
+</body>
+</html>

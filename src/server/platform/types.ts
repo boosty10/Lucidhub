@@ -26,6 +26,8 @@ export interface GameManifest {
   skeleton?: boolean;
   /** Player-facing URL prefix. Defaults to `/play/<id>`. Duck Race uses `/ducks`. */
   path?: string;
+  /** Room codes look like `<prefix>-XXXX`. Duck Race keeps DUCK. */
+  roomPrefix?: string;
   homeLabel?: string;
   settings: SettingField[];
   features?: {
@@ -105,6 +107,14 @@ export interface GameModule {
   createRun(ctx: RunContext): RunRecord | RunError;
   sanitizeCosmetics?(input: Record<string, unknown>, prev: Record<string, unknown>): Record<string, unknown>;
   randomizeCosmetics?(current: Record<string, unknown>, index: number): Record<string, unknown>;
+  /** Per-player view of a live match. Omit hands that are not the viewer's. */
+  matchView?(runId: string, viewerId: string): unknown | null;
+  /** A seated player's move. Return `{ error, status }` to reject it. */
+  matchAction?(runId: string, viewerId: string, body: Record<string, unknown>): { error: string; status: number } | Record<string, unknown> | null;
+  /** Blocks a client-posted champion that the live match does not agree with. */
+  confirmResults?(runId: string, champion: string): void | RunError;
+  /** Drops in-memory match state. Tests call this between cases. */
+  reset?(): void;
 }
 
 export interface PublicMember {

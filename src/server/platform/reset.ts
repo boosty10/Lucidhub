@@ -1,6 +1,7 @@
 import { db } from "../db.ts";
 import { resetFeatureState } from "./features.ts";
 import { resetLobby } from "./lobby.ts";
+import { listModules } from "./registry.ts";
 import { resetRateState } from "./security.ts";
 
 const TABLES = [
@@ -23,6 +24,7 @@ const TABLES = [
 
 /** Clears hosted-game rows and the in-memory lobby. Used by tests. */
 export function resetPlatform() {
+  for (const loaded of listModules()) loaded.game.reset?.();
   resetLobby();
   resetRateState();
   resetFeatureState();

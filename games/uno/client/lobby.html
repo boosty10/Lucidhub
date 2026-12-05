@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>UNO lobby — JFLO Games</title>
+  <link rel="stylesheet" href="/platform/theme.css">
+  <link rel="stylesheet" href="/play/uno/assets/uno.css">
+</head>
+<body>
+  <div class="orb one"></div><div class="orb two"></div><div class="watermark">UNO</div>
+  <div class="shell uno-page">
+    <header class="top" id="header"></header>
+    <div class="kicker"><i></i> Leaderboard table</div>
+    <h1>UNO <span>lobby</span></h1>
+    <p class="sub">A host deals one table from whoever is sitting here. That result is recorded like a Duck Race tournament. Private rooms stay casual.</p>
+    <p class="hint" id="readyCount"></p>
+    <article class="you-card" id="youCard" hidden></article>
+    <div id="list" class="row-list"></div>
+    <p id="live"></p>
+    <div class="actions">
+      <button class="primary" id="readyBtn" type="button">Ready</button>
+      <button class="primary" id="startBtn" hidden type="button">Deal the cards</button>
+      <a class="secondary" href="/play/uno">Private rooms</a>
+    </div>
+  </div>
+  <script type="module">
+    import { api, escapeHtml, header, bindLogout, connectLobby, context } from "/platform/hub-ui.js";
+    const ctx = await context();
+    const base = "/api/play/" + ctx.game.id;
+    const me = await (await api(base + "/me")).json();
+    if (!me || me.error) { location.href = ctx.prefix; throw new Error("auth"); }
+    document.getElementById("header").innerHTML = header(me, "lobby", ctx);
+    bindLogout();
+    document.getElementById("startBtn").hidden = !me.isAdmin;
+    async function load() {
+      const data = await (await api(base + "/lobby?limit=80")).json();
+      document.getElementById("readyCount").textContent = (data.readyCount || 0) + " / " + (data.total || 0) + " seated";
+      const you = document.getElementById("youCard");
+      you.hidden = !data.you;
+      you.textContent = data.you ? "You · " + data.you.displayName : "";
+      document.getElementById("list").innerHTML = (data.members || []).map((member) => `<div class="person"><strong>${escapeHtml(member.displayName)}</strong><span class="pill${member.ready ? " gold" : ""}">${member.ready ? "Ready" : "Waiting"}</span></div>`).join("") || "<p class=\"hint\">The lobby is empty.</p>";
+      document.getElementById("readyBtn").textContent = data.you?.ready ? "Unready" : "Ready";
+      document.getElementById("readyBtn").onclick = async () => {
+        await api(base + "/lobby/ready", { method: "POST", body: JSON.stringify({ ready: !data.you?.ready }) });
+        load();
+      };
+      const live = document.getElementById("live");
+      live.innerHTML = data.run?.id ? `<a class="primary" href="${ctx.prefix}/run/${data.run.id}">The table is live</a>` : "";
+    }
+    document.getElementById("startBtn").onclick = async () => {
+      const res = await api(base + "/lobby/start", { method: "POST", body: "{}" });
+      const data = await res.json();
+      if (data.id) location.href = ctx.prefix + "/run/" + data.id;
+      else alert(data.error === "need_two" ? "Need at least two players." : data.error === "too_many" ? "UNO seats ten." : "Could not deal.");
+    };
+    connectLobby(ctx.game.id, (event) => {
+      if (event.type === "run" && event.run?.id) location.href = ctx.prefix + "/run/" + event.run.id;
+      else load();
+    });
+    load();
+  </script>
+</body>
+</html>

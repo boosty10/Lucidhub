@@ -461,6 +461,27 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     return presentRun(stored, player.user, { replay: true });
   });
 
+  app.get<{ Params: { game: string; id: string } }>("/api/play/:game/match/:id", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player) return;
+    if (!game.matchView) return reply.code(404).send({ error: "no_match" });
+    const view = game.matchView(req.params.id, player.user.discordId);
+    if (!view) return reply.code(404).send({ error: "no_match" });
+    return view;
+  });
+
+  app.post<{ Params: { game: string; id: string }; Body: Record<string, unknown> }>("/api/play/:game/match/:id", async (req, reply) => {
+    const game = gameOr404(req.params.game, reply);
+    const player = requirePlayer(req, reply);
+    if (!game || !player) return;
+    if (!game.matchAction) return reply.code(404).send({ error: "no_match" });
+    const result = game.matchAction(req.params.id, player.user.discordId, req.body ?? {});
+    if (!result) return reply.code(404).send({ error: "no_match" });
+    if ("error" in result && typeof result.status === "number" && !("phase" in result)) return reply.code(result.status).send(result);
+    return result;
+  });
+
   app.post<{ Params: { game: string; id: string }; Body: { champion?: string; results?: unknown[] } }>("/api/play/:game/run/:id/results", async (req, reply) => {
     const game = gameOr404(req.params.game, reply);
     const player = requirePlayer(req, reply);

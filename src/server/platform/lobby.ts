@@ -399,6 +399,8 @@ export function recordResults(gameId: string, runId: string, champion: string, r
   if (row.status === "finished") return { error: "immutable" as const, status: 409 as const };
   const run = findRun(gameId, runId);
   if (!run) return { error: "no_race" as const, status: 404 as const };
+  const verdict = getModule(gameId)?.confirmResults?.(runId, champion);
+  if (verdict && isRunError(verdict)) return { error: verdict.error, status: verdict.status as 400 };
   const winner = run.players.find((player) => player.name === champion);
   if (!winner) return { error: "not_on_roster" as const, status: 400 as const };
   const wrote = finishPlayEvent(runId, champion, winner.id, results.slice(0, 1000));
