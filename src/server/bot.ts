@@ -24,14 +24,14 @@ import { listPrizes } from "./prizes.ts";
 const PERMANENT_DM_ERRORS = new Set([50007, 10013, 50278]);
 /** View Channel + Send Messages + Embed Links. */
 const BOT_PERMISSIONS = 1024 + 2048 + 16384;
-/** Lucid mint green, used as the embed colour. */
-const LUCID_GREEN = 0x30d68a;
+/** Jflo mint green, used as the embed colour. */
+const JFLO_GREEN = 0x30d68a;
 
 const COMMANDS = [
   new SlashCommandBuilder().setName("prizes").setDescription("See the prizes you've won (only you can see the reply)"),
   new SlashCommandBuilder()
     .setName("hub")
-    .setDescription("LucidHub admin tools")
+    .setDescription("Jflo Hub admin tools")
     .addSubcommand((s) => s.setName("status").setDescription("Upcoming events, failed deliveries and low stock")),
 ].map((c) => c.toJSON());
 
@@ -90,7 +90,7 @@ export class Bot implements Messenger {
     if (!client?.isReady()) throw new Error("Bot is offline");
     try {
       const user = await client.users.fetch(discordId);
-      const embed = new EmbedBuilder().setColor(LUCID_GREEN).setTitle(message.title).setDescription(message.text.slice(0, 4000));
+      const embed = new EmbedBuilder().setColor(JFLO_GREEN).setTitle(message.title).setDescription(message.text.slice(0, 4000));
       if (message.imageUrl) embed.setImage(message.imageUrl);
       await user.send({ embeds: [embed] });
     } catch (err) {
@@ -114,7 +114,7 @@ export class Bot implements Messenger {
     if (alertsChannelId) return this.post(alertsChannelId, `⚠️ ${message}`);
     for (const id of config.adminDiscordIds) {
       try {
-        await this.sendDm(id, { title: "⚠️ LucidHub", text: message, imageUrl: null });
+        await this.sendDm(id, { title: "⚠️ Jflo Hub", text: message, imageUrl: null });
       } catch (err) {
         console.warn(`[bot] Could not DM alert to admin ${id}:`, (err as Error).message);
       }
@@ -165,7 +165,7 @@ export class Bot implements Messenger {
     }
     const embeds = prizes.slice(0, 10).map((p) => {
       const msg = renderAward(p.awardId);
-      const embed = new EmbedBuilder().setColor(LUCID_GREEN).setTitle(`#${p.place} — ${p.eventName}`);
+      const embed = new EmbedBuilder().setColor(JFLO_GREEN).setTitle(`#${p.place} — ${p.eventName}`);
       if (p.status === "waiting_stock") return embed.setDescription(`**${msg?.prizeName}** — on its way. You'll get a DM as soon as it's ready.`);
       if (p.status === "pending") return embed.setDescription(`**${msg?.prizeName}** — sending now, check your DMs shortly.`);
       if (msg?.imageUrl) embed.setImage(msg.imageUrl);
@@ -176,7 +176,7 @@ export class Bot implements Messenger {
 
   private async hubCommand(i: ChatInputCommandInteraction) {
     if (!config.adminDiscordIds.has(i.user.id)) {
-      await i.reply({ content: "Only LucidHub admins can use this.", flags: MessageFlags.Ephemeral });
+      await i.reply({ content: "Only Jflo Hub admins can use this.", flags: MessageFlags.Ephemeral });
       return;
     }
     const upcoming = listEvents({ status: "registering", limit: 5 });

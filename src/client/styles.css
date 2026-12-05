@@ -1,31 +1,40 @@
-/* Lucid look: near-black surfaces, hairline borders, mint-green accent. Swap these tokens to rebrand. */
+/* JFLO Games: near-black surfaces, hot-pink neon. The player hub uses the same palette. */
+@font-face {
+  font-family: "Oswald";
+  src: url("/platform/fonts/oswald-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
 :root {
-  --bg: #090909;
-  --surface: #121212;
-  --surface-2: #1a1a1a;
-  --border: rgba(255, 255, 255, 0.08);
-  --text: #ffffff;
-  --muted: #a6abb0;
-  --accent: #61f8ab;
-  --accent-text: #30d68a;
-  --accent-dim: rgba(48, 214, 138, 0.35);
-  --on-accent: #0d0d0d;
-  --ok: #30d68a;
-  --warn: #f5b84a;
-  --bad: #ff6b6b;
-  --info: #b9c8e7;
+  --bg: #07010c;
+  --surface: #140812;
+  --surface-2: #24101c;
+  --border: rgba(255, 45, 141, 0.28);
+  --text: #fff7fb;
+  --muted: #c9a8be;
+  --accent: #ff2d8d;
+  --accent-text: #ff7ab8;
+  --accent-dim: rgba(255, 45, 141, 0.45);
+  --on-accent: #ffffff;
+  --ok: #3dff9a;
+  --warn: #f5c451;
+  --bad: #ff6b8a;
+  --info: #ffd0ea;
   --discord: #5865f2;
   --radius: 14px;
-  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-display: "Oswald", "Arial Narrow", Impact, sans-serif;
 }
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 body {
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(ellipse 70% 40% at 0% 0%, rgba(255, 45, 141, 0.16), transparent 50%),
+    var(--bg);
   color: var(--text);
-  font: 14px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 14px/1.5 "Nunito", "Trebuchet MS", system-ui, sans-serif;
 }
 h1, h2, h3 { margin: 0 0 8px; line-height: 1.2; font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; }
 h1 { font-size: 26px; }
@@ -99,11 +108,11 @@ label.inline input { width: 72px; }
 .tabs button.active { color: var(--text); border-color: var(--border); background: var(--surface); }
 
 /* ---------- login ---------- */
-.login-page { background: radial-gradient(ellipse 60% 45% at 50% 38%, rgba(185, 200, 231, 0.16), transparent 70%), var(--bg); min-height: 100vh; }
+.login-page { background: radial-gradient(ellipse 60% 45% at 50% 38%, rgba(255, 45, 141, 0.28), transparent 70%), var(--bg); min-height: 100vh; }
 .login { width: 100%; max-width: 400px; text-align: center; padding: 32px 28px; background: rgba(18, 18, 18, 0.92); backdrop-filter: blur(8px); }
 .login h1 { font-size: 30px; }
 .login h1 b { color: var(--accent); }
-.logo { width: 54px; height: 54px; margin: 0 auto 14px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #c3c9cf 0%, #3a3f45 32%, #0b0b0b 70%); box-shadow: 0 0 28px rgba(185, 200, 231, 0.35), inset -6px -8px 14px #000; }
+.logo { width: 54px; height: 54px; margin: 0 auto 14px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffd0ea 0%, #ff2d8d 42%, #2a0618 74%); box-shadow: 0 0 28px rgba(255, 45, 141, 0.45), inset -6px -8px 14px #000; }
 .fine { color: var(--muted); font-size: 12px; margin-bottom: 0; }
 
 /* ---------- shell ---------- */
@@ -113,7 +122,7 @@ label.inline input { width: 72px; }
   background: var(--surface); border-right: 1px solid var(--border); padding: 18px 12px;
 }
 .brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-size: 18px; font-weight: 700; color: var(--text); padding: 0 10px 18px; letter-spacing: 0.02em; }
-.brand .orb { width: 22px; height: 22px; border-radius: 50%; flex: none; background: radial-gradient(circle at 35% 30%, #c3c9cf 0%, #3a3f45 32%, #0b0b0b 70%); box-shadow: 0 0 10px rgba(185, 200, 231, 0.4); }
+.brand .orb { width: 22px; height: 22px; border-radius: 50%; flex: none; background: radial-gradient(circle at 35% 30%, #ffd0ea 0%, #ff2d8d 42%, #4a0a28 74%); box-shadow: 0 0 12px rgba(255, 45, 141, 0.7); }
 .brand b { color: var(--accent); font-weight: 700; }
 .brand:hover { text-decoration: none; }
 .sidebar nav { display: flex; flex-direction: column; gap: 2px; }

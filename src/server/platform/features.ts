@@ -524,7 +524,7 @@ export function getStoredRun(gameId: string, id: string) {
 }
 
 function backupFolder() {
-  const dir = config.dbPath === ":memory:" ? resolve("/tmp", "lucidhub-backups") : resolve(ROOT, "data", "backups");
+  const dir = config.dbPath === ":memory:" ? resolve("/tmp", "jflohub-backups") : resolve(ROOT, "data", "backups");
   mkdirSync(dir, { recursive: true });
   return dir;
 }

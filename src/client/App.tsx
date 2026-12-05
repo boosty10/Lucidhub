@@ -10,7 +10,7 @@ import { SettingsPage } from "./Settings.tsx";
 import { HubProvider, useHub } from "./ui.tsx";
 
 const LOGIN_ERRORS: Record<string, string> = {
-  not_admin: "That Discord account isn't a LucidHub admin. Add its ID to ADMIN_DISCORD_IDS in the hub's .env and restart.",
+  not_admin: "That Discord account isn't a Jflo Hub admin. Add its ID to ADMIN_DISCORD_IDS in the hub's .env and restart.",
   cancelled: "Discord login was cancelled.",
   login_failed: "Something went wrong signing in with Discord. Please try again.",
   not_configured: "Discord login isn't set up yet — fill in DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET (see SETUP.md).",
@@ -45,7 +45,7 @@ export function App() {
   }, []);
 
   if (me.status === "loading") return <div className="center muted">Loading…</div>;
-  if (me.status === "player") return <PlayerHome name={me.name} onLogout={() => setMe({ status: "signedOut" })} />;
+  if (me.status === "player") return <PlayerRedirect />;
   if (me.status === "signedOut") return <Login error={error} />;
   return (
     <HubProvider>
@@ -54,31 +54,11 @@ export function App() {
   );
 }
 
-function PlayerHome({ name, onLogout }: { name: string; onLogout: () => void }) {
-  const logout = async () => {
-    await fetch("/auth/logout", { method: "POST" });
-    onLogout();
-  };
-  return (
-    <main className="center login-page">
-      <div className="card login">
-        <div className="logo" aria-hidden="true" />
-        <h1>
-          Lucid<b>Hub</b>
-        </h1>
-        <p className="muted">Signed in as {name}. The dashboard is for admins. Your games are one click away.</p>
-        <a className="btn primary" href="/ducks">
-          Duck Race
-        </a>
-        <a className="btn ghost" href="/play" style={{ width: "100%", marginTop: 8 }}>
-          All games
-        </a>
-        <button className="link" onClick={logout}>
-          Sign out
-        </button>
-      </div>
-    </main>
-  );
+function PlayerRedirect() {
+  useEffect(() => {
+    location.href = "/play";
+  }, []);
+  return <div className="center muted">Opening the hub…</div>;
 }
 
 function Login({ error }: { error: string | null }) {
@@ -87,9 +67,9 @@ function Login({ error }: { error: string | null }) {
       <div className="card login">
         <div className="logo" aria-hidden="true" />
         <h1>
-          Lucid<b>Hub</b>
+          JFLO <b>GAMES</b>
         </h1>
-        <p className="muted">Run the events. Stack the prizes. Or hop into a game — one Discord login covers both.</p>
+        <p className="muted">Play. Compete. Win together. One Discord login covers the lobby and the admin desk.</p>
         {error && <p className="error">{error}</p>}
         <a className="btn discord" href="/auth/discord">
           Sign in with Discord
@@ -126,10 +106,14 @@ function Shell({ admin, onLogout }: { admin: AdminInfo; onLogout: () => void }) 
         <a className="brand" href="#/">
           <span className="orb" aria-hidden="true" />
           <span>
-            Lucid<b>Hub</b>
+            JFLO <b>GAMES</b>
           </span>
         </a>
         <nav>
+          <a href="/play">
+            <span className="icon">⌂</span>
+            <span>Player hub</span>
+          </a>
           {NAV.map((n) => (
             <a key={n.page} href={n.href} className={active === n.page ? "active" : ""}>
               <span className="icon">{n.icon}</span>

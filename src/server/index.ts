@@ -21,7 +21,7 @@ setAlertSink((message) => bot.alert(message));
 const { app, hasBuild } = await buildApp(bot, servers);
 await app.listen({ port: config.port, host: "127.0.0.1" });
 await bot.start();
-// Game servers set to "start with LucidHub" (Poker Night…) come up with the hub.
+// Game servers set to "start with Jflo Hub" (Poker Night…) come up with the hub.
 void servers.startAutostart();
 
 const runSafely = (what: string, fn: () => Promise<unknown>) => () =>
@@ -57,7 +57,7 @@ async function shutdown(signal: string) {
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const) process.on(sig, () => void shutdown(sig));
 
 console.log("");
-console.log("  LucidHub is running");
+console.log("  Jflo Hub is running");
 console.log(`  Dashboard: ${config.publicUrl}`);
 console.log(`  Duck Race: ${config.publicUrl}/ducks`);
 if (!discordLoginConfigured) console.log("  WARNING: Discord login is not configured yet. See SETUP.md.");

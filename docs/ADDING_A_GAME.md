@@ -1,6 +1,6 @@
 # Adding a hosted game
 
-Hosted games run inside LucidHub. They are not the same thing as a connected game site (Poker Night uses `INTEGRATION.md` and its own process). A hosted game is a folder the hub loads at startup.
+Hosted games run inside Jflo Hub. They are not the same thing as a connected game site (Poker Night uses `INTEGRATION.md` and its own process). A hosted game is a folder the hub loads at startup.
 
 Duck Race (`games/duck-race`) is the first module. `games/example` is a skeleton you can copy. It stays off the public games list while `skeleton: true`.
 
