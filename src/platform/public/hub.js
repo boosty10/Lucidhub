@@ -82,7 +82,10 @@ function escapeHtml(value) {
 const more = document.getElementById("boardMore");
 more?.addEventListener("click", async () => {
   const offset = Number(more.getAttribute("data-offset") || "0");
-  const res = await api(`/api/play/hub?offset=${offset}&limit=40`);
+  const q = more.getAttribute("data-q") || new URLSearchParams(location.search).get("q") || "";
+  const params = new URLSearchParams({ offset: String(offset), limit: "40" });
+  if (q) params.set("q", q);
+  const res = await api(`/api/play/hub?${params}`);
   if (!res.ok) return;
   const data = await res.json();
   const rows = data.board?.rows || [];

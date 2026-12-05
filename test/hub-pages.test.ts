@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/server/app.ts";
 import type { Bot } from "../src/server/bot.ts";
@@ -170,5 +171,38 @@ describe("JFLO Games hub pages", () => {
     expect(page.body).toContain('data-rank="40"');
     expect(page.body).not.toContain('data-rank="41"');
     expect(page.body).toContain('id="boardMore"');
+  });
+
+  it("keeps a filtered leaderboard filtered on the next page", async () => {
+    const token = await login("1001");
+    const novas = Array.from({ length: 50 }, (_, i) => ({ id: String(4100 + i), name: `Nova ${i + 1}` }));
+    const orbits = Array.from({ length: 40 }, (_, i) => ({ id: String(6100 + i), name: `Orbit ${i + 1}` }));
+    const players = [...novas, ...orbits];
+    insertPlayEvent(
+      "duck-race",
+      { id: "split1", title: "Split Cup", seed: 3, names: players.map((p) => p.name), startedAt: Date.now() },
+      { players, names: players.map((p) => p.name) },
+    );
+    finishPlayEvent("split1", novas[0]!.name, novas[0]!.id, []);
+
+    const first = await app.inject({ method: "GET", url: "/api/play/hub?q=Nova&limit=40&offset=0", cookies: { hub_sid: token } });
+    const page1 = first.json() as { board: { total: number; rows: { name: string }[] } };
+    expect(page1.board.total).toBe(50);
+    expect(page1.board.rows).toHaveLength(40);
+    expect(page1.board.rows.every((row) => row.name.startsWith("Nova"))).toBe(true);
+
+    const second = await app.inject({ method: "GET", url: "/api/play/hub?q=Nova&limit=40&offset=40", cookies: { hub_sid: token } });
+    const page2 = second.json() as { board: { total: number; rows: { name: string }[] } };
+    expect(page2.board.total).toBe(50);
+    expect(page2.board.rows).toHaveLength(10);
+    expect(page2.board.rows.every((row) => row.name.startsWith("Nova"))).toBe(true);
+
+    const html = await app.inject({ method: "GET", url: "/play/leaderboards?q=Nova", cookies: { hub_sid: token } });
+    expect(html.body).toContain('data-q="Nova"');
+    expect(html.body).toContain('id="boardMore"');
+    expect(html.body).not.toContain("Orbit");
+
+    const source = readFileSync(new URL("../src/platform/public/hub.js", import.meta.url), "utf8");
+    expect(source).toContain('params.set("q", q)');
   });
 });

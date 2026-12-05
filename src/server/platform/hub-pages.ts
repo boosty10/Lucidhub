@@ -190,7 +190,7 @@ function giveawaysPage(data: HubHome) {
     ${grid}`;
 }
 
-function leaderboardsPage(data: HubHome) {
+function leaderboardsPage(data: HubHome, q = "") {
   const rows = data.board.rows
     .map((row) => {
       const medal = row.rank <= 3 ? `m${row.rank}` : "mn";
@@ -200,7 +200,7 @@ function leaderboardsPage(data: HubHome) {
     .join("");
   const more =
     data.board.offset + data.board.rows.length < data.board.total
-      ? `<button type="button" class="btn ghost more" id="boardMore" data-offset="${data.board.offset + data.board.rows.length}">Show more</button>`
+      ? `<button type="button" class="btn ghost more" id="boardMore" data-offset="${data.board.offset + data.board.rows.length}" data-q="${esc(q)}">Show more</button>`
       : "";
   const list = rows
     ? `<div id="boardRows">${rows}</div>${more}`
@@ -324,7 +324,7 @@ const BODIES: Record<HubView, (data: HubHome, q: string) => string> = {
   events: (data) => eventsPage(data),
   tournaments: (data) => tournamentsPage(data),
   giveaways: (data) => giveawaysPage(data),
-  leaderboards: (data) => leaderboardsPage(data),
+  leaderboards: (data, q) => leaderboardsPage(data, q),
   notifications: (data) => notificationsPage(data),
   profile: (data) => profilePage(data),
   partners: () => partnersPage(),
