@@ -16,6 +16,7 @@ import {
 import { dealGame } from "../games/uno/match.ts";
 import { sameNumberMates } from "../games/uno/drop.ts";
 import { nextOccurrence } from "../games/uno/series.ts";
+import { planGroups } from "../games/uno/tournament.ts";
 import { simulateCrowd } from "../games/uno/simulate.ts";
 import { db } from "../src/server/db.ts";
 import type { Card, CardColor, ClientGameState } from "../games/uno/logic/types.ts";
@@ -503,9 +504,103 @@ describe("UNO privacy, cleanup, and tournaments", () => {
     expect(stress.statusCode).toBe(200);
     expect((stress.json() as { champion: string; players: number }).players).toBe(4);
     expect((stress.json() as { champion: string }).champion).toMatch(/^Sim /);
+    const quiet = await app.inject({ method: "GET", url: "/api/play/uno/tables/missing/chat" });
+    expect(quiet.statusCode).toBe(401);
+    const burst = [];
+    for (let i = 0; i < 9; i++) burst.push(await post(host, "/api/play/uno/tables/missing/chat", { text: `hi ${i}` }));
+    expect(burst[8]?.statusCode).toBe(429);
+    expect((await post(host, "/api/play/uno/tables/missing/react", { emoji: "🔥" })).statusCode).toBe(200);
+    expect((await post(host, "/api/play/uno/tables/missing/react", { emoji: "🔥" })).statusCode).toBe(429);
     const badges = await app.inject({ method: "GET", url: "/api/play/uno/badges?ids=1001", cookies: { hub_sid: host } });
     expect(JSON.stringify(badges.json())).toContain("MOD");
     expect(JSON.stringify(badges.json())).not.toContain("sim-");
+  });
+
+  it("scores a tournament once, seats at most ten, and frees a short series week", async () => {
+    const host = await login("1001");
+    const maya = await login("1002");
+    const refused = await post(host, "/api/play/uno/tournaments", { name: "Stuck", tableSize: 2, advance: 2 });
+    expect(refused.statusCode).toBe(400);
+    expect((refused.json() as { error: string }).error).toBe("advance_too_high");
+
+    const cup = await post(host, "/api/play/uno/tournaments", { name: "Cup", tableSize: 2, advance: 1 });
+    const cupId = (cup.json() as { id: string }).id;
+    await post(host, `/api/play/uno/tournaments/${cupId}/join`, {});
+    await post(maya, `/api/play/uno/tournaments/${cupId}/join`, {});
+    const started = await post(host, `/api/play/uno/tournaments/${cupId}/start`, {});
+    expect(started.statusCode).toBe(200);
+    expect((await post(host, `/api/play/uno/tournaments/${cupId}/start`, {})).statusCode).toBe(409);
+    const runId = (started.json() as { rounds: { tables: { runId: string }[] }[] }).rounds[0]?.tables[0]?.runId;
+    await post(host, "/api/play/uno/dev/playout", { id: runId });
+    const official = db.prepare(`SELECT champion FROM play_events WHERE game_id = 'uno' AND status = 'finished' AND casual = 0`).all() as { champion: string | null }[];
+    expect(official).toHaveLength(1);
+    expect(official[0]?.champion).toBeTruthy();
+
+    const wide = await post(host, "/api/play/uno/tournaments", { name: "Wide", tableSize: 10, advance: 1 });
+    const wideId = (wide.json() as { id: string }).id;
+    for (let i = 0; i < 11; i++) {
+      const token = await login(String(3000 + i));
+      expect((await post(token, `/api/play/uno/tournaments/${wideId}/join`, {})).statusCode).toBe(200);
+    }
+    const seated = await post(host, `/api/play/uno/tournaments/${wideId}/start`, {});
+    expect(seated.statusCode).toBe(200);
+    const tables = (seated.json() as { rounds: { tables: { players: unknown[]; runId: string | null; status: string }[] }[] }).rounds[0]?.tables ?? [];
+    expect(tables.length).toBeGreaterThan(1);
+    expect(tables.every((table) => table.players.length >= 2 && table.players.length <= 10 && table.runId && table.status === "ACTIVE")).toBe(true);
+
+    const field = await post(host, "/api/play/uno/tournaments", { name: "Split", tableSize: 2, advance: 1 });
+    const fieldId = (field.json() as { id: string }).id;
+    for (const token of [host, maya, await login("1003"), await login("1004")]) {
+      await post(token, `/api/play/uno/tournaments/${fieldId}/join`, {});
+    }
+    const split = await post(host, `/api/play/uno/tournaments/${fieldId}/start`, {});
+    const pair = (split.json() as { rounds: { tables: { runId: string }[] }[] }).rounds[0]?.tables ?? [];
+    expect(pair).toHaveLength(2);
+    await post(host, "/api/play/uno/dev/abandon", { id: pair[0]?.runId });
+    await post(host, "/api/play/uno/dev/playout", { id: pair[1]?.runId });
+    const bracket = await app.inject({ method: "GET", url: `/api/play/uno/tournaments/${fieldId}`, cookies: { hub_sid: host } });
+    const body = bracket.json() as { tournament: { status: string; championName: string | null }; rounds: { tables: { status: string }[] }[] };
+    expect(body.rounds[0]?.tables.some((table) => table.status === "CANCELLED")).toBe(true);
+    expect(body.tournament.status).toBe("COMPLETED");
+    expect(body.tournament.championName).toBeTruthy();
+    expect((db.prepare(`SELECT COUNT(*) AS n FROM play_events WHERE game_id = 'uno' AND status = 'finished' AND casual = 0`).get() as { n: number }).n).toBe(2);
+
+    const clock = await post(host, "/api/play/uno/series", { name: "Weekly", weekdays: "0,1,2,3,4,5,6", startTime: "20:00", timeZone: "UTC" });
+    const seriesId = (clock.json() as { id: string; opened: { id: string; at: number }[] }).id;
+    const first = (clock.json() as { opened: { id: string; at: number }[] }).opened[0];
+    db.prepare(`UPDATE uno_tournaments SET scheduled_start_at = ? WHERE id = ?`).run(Date.now() - 60_000, first?.id ?? "");
+    await post(host, "/api/play/uno/series/tick", {});
+    const weeks = db.prepare(`SELECT status, scheduled_start_at FROM uno_tournaments WHERE series_id = ? ORDER BY scheduled_start_at`).all(seriesId) as { status: string; scheduled_start_at: number }[];
+    expect(weeks.some((week) => week.status === "CANCELED")).toBe(true);
+    expect(weeks.some((week) => week.status === "REGISTRATION")).toBe(true);
+    expect(weeks.find((week) => week.status === "REGISTRATION")!.scheduled_start_at).toBeGreaterThan(weeks.find((week) => week.status === "CANCELED")!.scheduled_start_at);
+  });
+
+  it("freezes a paused table and lets the clock run again when play resumes", async () => {
+    const host = await login("1001");
+    const maya = await login("1002");
+    const cup = await post(host, "/api/play/uno/tournaments", { name: "Paused Cup", tableSize: 2, advance: 1 });
+    const cupId = (cup.json() as { id: string }).id;
+    await post(host, `/api/play/uno/tournaments/${cupId}/join`, {});
+    await post(maya, `/api/play/uno/tournaments/${cupId}/join`, {});
+    const started = await post(host, `/api/play/uno/tournaments/${cupId}/start`, {});
+    const runId = (started.json() as { rounds: { tables: { runId: string }[] }[] }).rounds[0]?.tables[0]?.runId;
+    const before = await app.inject({ method: "GET", url: `/api/play/uno/match/${runId}`, cookies: { hub_sid: host } });
+    const turn = (before.json() as { turnIndex: number; phase: string }).turnIndex;
+    expect((await post(host, `/api/play/uno/tournaments/${cupId}/pause`, {})).statusCode).toBe(200);
+    await post(host, "/api/play/uno/dev/expire", { id: runId });
+    await post(host, "/api/play/uno/dev/limits", { idleMs: 0 });
+    await post(host, "/api/play/uno/dev/tick", { id: runId });
+    await post(host, "/api/play/uno/dev/sweep", {});
+    const frozen = await app.inject({ method: "GET", url: `/api/play/uno/match/${runId}`, cookies: { hub_sid: host } });
+    expect(frozen.statusCode).toBe(200);
+    expect(frozen.json()).toMatchObject({ phase: "PLAYING", turnIndex: turn });
+    await post(host, "/api/play/uno/dev/limits", { idleMs: 10 * 60_000 });
+    expect((await post(host, `/api/play/uno/tournaments/${cupId}/pause`, { paused: false })).statusCode).toBe(200);
+    await post(host, "/api/play/uno/dev/tick", { id: runId });
+    const resumed = await app.inject({ method: "GET", url: `/api/play/uno/match/${runId}`, cookies: { hub_sid: host } });
+    const after = resumed.json() as { phase: string; turnIndex: number };
+    expect(after.phase === "FINISHED" || after.turnIndex !== turn).toBe(true);
   });
 });
 
@@ -518,6 +613,19 @@ describe("UNO helpers", () => {
     ];
     expect(sameNumberMates(hand, hand[0]!, false).map((card) => card.id)).toEqual(["b"]);
     expect(sameNumberMates(hand, { id: "w", color: null, value: "WILD" }, false)).toEqual([]);
+    const wide = planGroups(Array.from({ length: 11 }, (_, index) => index), 10);
+    expect("groups" in wide).toBe(true);
+    if ("groups" in wide) {
+      expect(wide.groups.flat()).toHaveLength(11);
+      expect(wide.groups.every((group) => group.length >= 2 && group.length <= 10)).toBe(true);
+    }
+    const odd = planGroups(Array.from({ length: 11 }, (_, index) => index), 2);
+    expect("groups" in odd).toBe(true);
+    if ("groups" in odd) {
+      expect(odd.groups.flat()).toHaveLength(11);
+      expect(odd.groups.every((group) => group.length >= 2 && group.length <= 10)).toBe(true);
+    }
+    expect("error" in planGroups([1], 2)).toBe(true);
     const at = nextOccurrence({ weekdays: "0,1,2,3,4,5,6", startTime: "00:00", timeZone: "UTC" }, new Date("2026-06-01T12:00:00Z"));
     expect(at?.toISOString()).toBe("2026-06-02T00:00:00.000Z");
     expect(simulateCrowd(4).players).toBe(4);

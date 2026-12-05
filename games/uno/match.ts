@@ -42,6 +42,7 @@ interface Table {
   /** Private and practice rooms. Outsiders only see the public table. */
   restricted: boolean;
   paused?: boolean;
+  pausedAt?: number;
   state: GameState;
   recorded: boolean;
   abandoned: boolean;
@@ -84,13 +85,31 @@ export function dealGame(
 
 type FinishHook = (runId: string, winnerId: string, advancers: string[]) => void;
 let finishHook: FinishHook = () => {};
+let abandonHook: (runId: string) => void = () => {};
 export function onMatchFinished(fn: FinishHook) {
   finishHook = fn;
+}
+export function onMatchAbandoned(fn: (runId: string) => void) {
+  abandonHook = fn;
 }
 
 export function setTablePaused(runId: string, paused: boolean) {
   const table = tables.get(runId);
-  if (table) table.paused = paused;
+  if (!table) return;
+  if (paused) {
+    if (table.paused) return;
+    table.paused = true;
+    table.pausedAt = Date.now();
+    return;
+  }
+  if (!table.paused) return;
+  const held = table.pausedAt ? Date.now() - table.pausedAt : 0;
+  table.paused = false;
+  table.pausedAt = undefined;
+  table.state.turnStartedAt += held;
+  table.lastHumanAt += held;
+  table.botNotBefore += held;
+  if (table.evictAt != null) table.evictAt += held;
 }
 
 /** Staff or the room host only. The seat draws and passes until the table ends. */
@@ -100,7 +119,7 @@ export function forfeitSeat(runId: string, userId: string) {
   if (!table || !seat || seat.bot) return false;
   seat.forfeit = true;
   const player = current(table.state);
-  if (player?.userId === userId && table.state.phase === "PLAYING") {
+  if (player?.userId === userId && table.state.phase === "PLAYING" && !table.paused) {
     timeoutAct(table.state);
     publish(table);
   }
@@ -176,6 +195,7 @@ export function resetMatches() {
 /** Drops finished tables whose grace period has elapsed, and cancels idle ones. */
 export function sweepMatches(at = Date.now()) {
   for (const table of [...tables.values()]) {
+    if (table.paused) continue;
     if (table.state.phase === "PLAYING" && at - table.lastHumanAt >= matchLimits.idleMs) abandon(table);
     else if (table.evictAt != null && at >= table.evictAt) dropTable(table.id);
   }
@@ -253,8 +273,42 @@ function abandon(table: Table) {
   cancelPlayEvent(table.id);
   endRoomRun(table.id);
   dropLiveRun(GAME_ID, table.id);
+  const runId = table.id;
   tables.delete(table.id);
-  broadcast(GAME_ID, "uno", { runId: table.id, abandoned: true });
+  abandonHook(runId);
+  broadcast(GAME_ID, "uno", { runId, abandoned: true });
+}
+
+/** Drops a deal that failed to join a bracket. Not a result and not a forfeit. */
+export function discardMatch(runId: string) {
+  const table = tables.get(runId);
+  if (table) {
+    table.abandoned = true;
+    stop(runId);
+    const pending = evictTimers.get(runId);
+    if (pending) clearTimeout(pending);
+    evictTimers.delete(runId);
+    tables.delete(runId);
+  }
+  cancelPlayEvent(runId);
+  endRoomRun(runId);
+  dropLiveRun(GAME_ID, runId);
+}
+
+export function abandonMatch(runId: string) {
+  const table = tables.get(runId);
+  if (table) abandon(table);
+}
+
+export function runMatchClock(runId: string) {
+  tick(runId);
+}
+
+export function expireMatchClock(runId: string) {
+  const table = tables.get(runId);
+  if (!table) return false;
+  table.state.turnStartedAt = 0;
+  return true;
 }
 
 function favoriteColor(player: PlayerState): CardColor {
@@ -313,6 +367,7 @@ function tick(id: string) {
     stop(id);
     return;
   }
+  if (table.paused) return;
   if (Date.now() - table.lastHumanAt >= matchLimits.idleMs && table.state.phase === "PLAYING") {
     abandon(table);
     return;

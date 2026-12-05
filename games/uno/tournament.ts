@@ -12,7 +12,7 @@ import { isStaff, roleOf } from "../../src/server/platform/roles.ts";
 import { startRoster } from "../../src/server/platform/lobby.ts";
 import { finishPlayEvent, getPlayUser, insertPlayEvent } from "../../src/server/platform/store.ts";
 import type { RunPlayer } from "../../src/server/platform/types.ts";
-import { forfeitSeat, onMatchFinished, playOutMatch, setMatchLimits, setTablePaused, sweepMatches } from "./match.ts";
+import { abandonMatch, discardMatch, expireMatchClock, forfeitSeat, onMatchAbandoned, onMatchFinished, playOutMatch, runMatchClock, setMatchLimits, setTablePaused, sweepMatches } from "./match.ts";
 import { describeSeries, nextOccurrence } from "./series.ts";
 import { simulateCrowd } from "./simulate.ts";
 
@@ -111,6 +111,21 @@ export function ensureUnoSchema() {
 ensureUnoSchema();
 
 export const REACTIONS = ["😂", "🔥", "😭", "💀", "👑", "❤️", "🖕"] as const;
+
+const chatHits = new Map<string, number[]>();
+const reactHits = new Map<string, number[]>();
+
+function rateLimited(hits: Map<string, number[]>, key: string, max: number, windowMs: number) {
+  const now = Date.now();
+  const recent = (hits.get(key) ?? []).filter((at) => now - at < windowMs);
+  if (recent.length >= max) {
+    hits.set(key, recent);
+    return true;
+  }
+  recent.push(now);
+  hits.set(key, recent);
+  return false;
+}
 
 interface TournamentRow {
   id: string;
@@ -214,24 +229,48 @@ export function bracketOf(tid: string) {
   };
 }
 
-function seatRound(row: TournamentRow, people: { id: string; name: string }[], roundIndex: number, actorId: string) {
-  const size = Math.max(2, Math.min(10, row.table_size));
-  const final = people.length <= size;
-  const groups: { id: string; name: string }[][] = [];
-  if (final) groups.push(people);
-  else {
-    const copy = [...people];
-    while (copy.length) groups.push(copy.splice(0, size));
+/** Tables of 2–10. A leftover single player borrows from the previous table. If that table only has two seats, the two tables merge, and the result still stays within 10. */
+export function planGroups<T>(people: T[], tableSize: number): { groups: T[][]; final: boolean } | { error: string; status: number } {
+  const cap = Math.max(2, Math.min(10, Math.floor(tableSize) || 2));
+  if (people.length < 2) return { error: "need_two", status: 400 };
+  if (people.length <= cap) return { groups: [people], final: true };
+  const groups: T[][] = [];
+  const copy = [...people];
+  while (copy.length) groups.push(copy.splice(0, cap));
+  while (groups.length > 1 && (groups[groups.length - 1]?.length ?? 0) < 2) {
     const last = groups[groups.length - 1];
-    if (groups.length > 1 && last && last.length < 2) {
-      const small = groups.pop() ?? [];
-      groups[groups.length - 1]?.push(...small);
+    const prev = groups[groups.length - 2];
+    if (!last || !prev) return { error: "cannot_seat", status: 400 };
+    if (prev.length > 2) {
+      const moved = prev.pop();
+      if (moved === undefined) return { error: "cannot_seat", status: 400 };
+      last.unshift(moved);
+      continue;
     }
+    if (prev.length + last.length > 10) return { error: "cannot_seat", status: 400 };
+    prev.push(...last);
+    groups.pop();
   }
+  if (groups.some((group) => group.length < 2 || group.length > 10)) return { error: "cannot_seat", status: 400 };
+  return { groups, final: false };
+}
+
+function seatRound(row: TournamentRow, people: { id: string; name: string }[], roundIndex: number, actorId: string): { error: string; status: number } | null {
+  if (row.advance_count >= row.table_size) return { error: "advance_too_high", status: 400 };
+  const planned = planGroups(people, row.table_size);
+  if ("error" in planned) return planned;
   const roundId = id();
-  db.prepare(`INSERT INTO uno_rounds (id, tournament_id, round_index, is_final) VALUES (?, ?, ?, ?)`).run(roundId, row.id, roundIndex, final ? 1 : 0);
-  const advance = final ? 1 : Math.max(1, Math.min(3, row.advance_count));
-  groups.forEach((group, index) => {
+  const startedRuns: string[] = [];
+  db.prepare(`INSERT INTO uno_rounds (id, tournament_id, round_index, is_final) VALUES (?, ?, ?, ?)`).run(roundId, row.id, roundIndex, planned.final ? 1 : 0);
+  const rollback = (reason: { error: string; status: number }) => {
+    db.prepare(`DELETE FROM uno_bracket_tables WHERE round_id = ?`).run(roundId);
+    db.prepare(`DELETE FROM uno_rounds WHERE id = ?`).run(roundId);
+    for (const runId of startedRuns) discardMatch(runId);
+    return reason;
+  };
+  for (const [index, group] of planned.groups.entries()) {
+    const advance = planned.final ? 1 : Math.min(row.advance_count, group.length - 1);
+    if (advance < 1 || advance >= group.length) return rollback({ error: "advance_too_high", status: 400 });
     const roster: RunPlayer[] = group.map((player) => ({
       id: player.id,
       username: player.name,
@@ -243,15 +282,17 @@ function seatRound(row: TournamentRow, people: { id: string; name: string }[], r
     }));
     const actorUser = getPlayUser(actorId);
     const started = startRoster("uno", { id: actorId, name: actorUser?.displayName || "Host", role: roleOf(actorId) }, roster, {
-      casual: !final,
+      casual: true,
       settings: { title: row.name, turnSeconds: row.turn_seconds, advance },
       announce: false,
     });
-    if ("error" in started) return;
+    if ("error" in started) return rollback({ error: started.error, status: started.status });
+    startedRuns.push(started.id);
     db.prepare(
       `INSERT INTO uno_bracket_tables (id, round_id, tournament_id, label, run_id, status, players_json) VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?)`,
     ).run(id(), roundId, row.id, `Table ${index + 1}`, started.id, JSON.stringify(group));
-  });
+  }
+  return null;
 }
 
 function crown(row: TournamentRow, winner: { id: string; name: string }) {
@@ -262,37 +303,47 @@ function crown(row: TournamentRow, winner: { id: string; name: string }) {
   finishPlayEvent(eventId, winner.name, winner.id, [{ id: winner.id, name: winner.name, place: 1 }]);
 }
 
+function continueRound(table: BracketTable, actorId: string) {
+  const row = tournament(table.tournament_id);
+  if (!row || row.status === "CANCELED" || row.status === "COMPLETED") return;
+  const round = db.prepare(`SELECT id, round_index, is_final FROM uno_rounds WHERE id = ?`).get(table.round_id) as { id: string; round_index: number; is_final: number } | undefined;
+  if (!round) return;
+  const siblings = db.prepare(`SELECT status, advancers_json FROM uno_bracket_tables WHERE round_id = ?`).all(round.id) as { status: string; advancers_json: string | null }[];
+  if (siblings.some((item) => item.status === "ACTIVE")) return;
+  const next = siblings.filter((item) => item.status === "COMPLETE").flatMap((item) => playersOf(item.advancers_json || "[]"));
+  if (next.length < 2) {
+    const winner = next[0];
+    if (winner) crown(row, winner);
+    else db.prepare(`UPDATE uno_tournaments SET status = 'CANCELED', finished_at = ? WHERE id = ? AND status = 'IN_PROGRESS'`).run(Date.now(), row.id);
+    return;
+  }
+  const seated = seatRound(row, next, round.round_index + 1, actorId);
+  if (seated) db.prepare(`UPDATE uno_tournaments SET status = 'CANCELED', finished_at = ? WHERE id = ? AND status = 'IN_PROGRESS'`).run(Date.now(), row.id);
+}
+
 onMatchFinished((runId, winnerId, advancerIds) => {
   const table = db.prepare(`SELECT * FROM uno_bracket_tables WHERE run_id = ?`).get(runId) as BracketTable | undefined;
-  if (!table || table.status === "COMPLETE") return;
+  if (!table || table.status !== "ACTIVE") return;
   const people = playersOf(table.players_json);
   const advancers = advancerIds.map((pid) => people.find((player) => player.id === pid)).filter((player): player is { id: string; name: string } => Boolean(player));
   if (!advancers.length) {
     const winner = people.find((player) => player.id === winnerId);
     if (winner) advancers.push(winner);
   }
-  db.prepare(`UPDATE uno_bracket_tables SET status = 'COMPLETE', advancers_json = ? WHERE id = ?`).run(JSON.stringify(advancers), table.id);
-  const row = tournament(table.tournament_id);
-  if (!row || row.status === "CANCELED" || row.status === "COMPLETED") return;
-  const round = db.prepare(`SELECT id, round_index, is_final FROM uno_rounds WHERE id = ?`).get(table.round_id) as { id: string; round_index: number; is_final: number } | undefined;
-  if (!round) return;
-  const siblings = db.prepare(`SELECT status FROM uno_bracket_tables WHERE round_id = ?`).all(round.id) as { status: string }[];
-  if (siblings.some((item) => item.status !== "COMPLETE")) return;
-  if (round.is_final) {
-    const winner = advancers[0];
-    if (winner) crown(row, winner);
-    return;
-  }
-  const next = (db.prepare(`SELECT advancers_json FROM uno_bracket_tables WHERE round_id = ? ORDER BY label`).all(round.id) as { advancers_json: string | null }[]).flatMap((item) => playersOf(item.advancers_json || "[]"));
-  if (next.length < 2) {
-    const winner = next[0];
-    if (winner) crown(row, winner);
-    return;
-  }
-  seatRound(row, next, round.round_index + 1, winnerId);
+  db.prepare(`UPDATE uno_bracket_tables SET status = 'COMPLETE', advancers_json = ? WHERE id = ? AND status = 'ACTIVE'`).run(JSON.stringify(advancers), table.id);
+  continueRound(table, winnerId);
+});
+
+onMatchAbandoned((runId) => {
+  const table = db.prepare(`SELECT * FROM uno_bracket_tables WHERE run_id = ?`).get(runId) as BracketTable | undefined;
+  if (!table || table.status !== "ACTIVE") return;
+  db.prepare(`UPDATE uno_bracket_tables SET status = 'CANCELLED', advancers_json = '[]' WHERE id = ? AND status = 'ACTIVE'`).run(table.id);
+  continueRound(table, table.tournament_id);
 });
 
 export function resetTournaments() {
+  chatHits.clear();
+  reactHits.clear();
   for (const table of ["uno_reactions", "uno_table_chat", "uno_fan_picks", "uno_bracket_tables", "uno_rounds", "uno_entries", "uno_tournaments", "uno_series"]) {
     try {
       db.prepare(`DELETE FROM ${table}`).run();
@@ -421,7 +472,17 @@ export function ensureSeries(now = new Date()) {
   return created;
 }
 
+function releaseShortSeriesWeeks(now: number) {
+  const due = db.prepare(`SELECT * FROM uno_tournaments WHERE series_id IS NOT NULL AND status = 'REGISTRATION' AND scheduled_start_at IS NOT NULL AND scheduled_start_at <= ?`).all(now) as unknown as TournamentRow[];
+  for (const row of due) {
+    const people = entries(row.id).filter((entry) => !row.check_in || entry.checked_in);
+    if (people.length >= 2) continue;
+    db.prepare(`UPDATE uno_tournaments SET status = 'CANCELED', finished_at = ? WHERE id = ? AND status = 'REGISTRATION'`).run(now, row.id);
+  }
+}
+
 export function tickAutoStart(now = Date.now()) {
+  releaseShortSeriesWeeks(now);
   ensureSeries(new Date(now));
   const due = db.prepare(`SELECT * FROM uno_tournaments WHERE status = 'REGISTRATION' AND auto_start = 1 AND scheduled_start_at IS NOT NULL AND scheduled_start_at <= ?`).all(now) as unknown as TournamentRow[];
   const started: string[] = [];
@@ -430,8 +491,13 @@ export function tickAutoStart(now = Date.now()) {
       .filter((entry) => !row.check_in || entry.checked_in)
       .map((entry) => ({ id: entry.discord_id, name: entry.display_name }));
     if (people.length < 2) continue;
-    db.prepare(`UPDATE uno_tournaments SET status = 'IN_PROGRESS', started_at = ? WHERE id = ?`).run(now, row.id);
-    seatRound(row, people, 0, people[0]!.id);
+    const claimed = db.prepare(`UPDATE uno_tournaments SET status = 'IN_PROGRESS', started_at = ? WHERE id = ? AND status = 'REGISTRATION'`).run(now, row.id);
+    if (Number(claimed.changes) !== 1) continue;
+    const seated = seatRound(row, people, 0, people[0]!.id);
+    if (seated) {
+      db.prepare(`UPDATE uno_tournaments SET status = 'REGISTRATION', started_at = NULL WHERE id = ? AND status = 'IN_PROGRESS'`).run(row.id);
+      continue;
+    }
     started.push(row.id);
   }
   return started;
@@ -491,16 +557,19 @@ export function registerUnoRoutes(app: FastifyInstance) {
     if (!user || !isStaff(user.discordId)) return reply.code(403).send({ error: "forbidden" });
     const tid = id();
     const name = String(req.body?.name || "JFLO UNO").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60) || "JFLO UNO";
+    const tableSize = Math.max(2, Math.min(10, Number(req.body?.tableSize) || 5));
+    const advance = req.body?.advance == null ? 1 : Number(req.body.advance);
+    if (!Number.isInteger(advance) || advance < 1 || advance >= tableSize) return reply.code(400).send({ error: "advance_too_high" });
     db.prepare(
       `INSERT INTO uno_tournaments (id, name, status, table_size, max_players, turn_seconds, advance_count, check_in, prize_description, prize_status, created_at)
        VALUES (?, ?, 'REGISTRATION', ?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
     ).run(
       tid,
       name,
-      Math.max(2, Math.min(10, Number(req.body?.tableSize) || 5)),
+      tableSize,
       Math.max(2, Math.min(200, Number(req.body?.maxPlayers) || 100)),
       Math.max(10, Math.min(120, Number(req.body?.turnSeconds) || 30)),
-      Math.max(1, Math.min(2, Number(req.body?.advance) || 1)),
+      advance,
       req.body?.checkIn ? 1 : 0,
       String(req.body?.prize || "").slice(0, 120),
       Date.now(),
@@ -530,12 +599,18 @@ export function registerUnoRoutes(app: FastifyInstance) {
     const row = tournament(req.params.id);
     if (!user || !isStaff(user.discordId)) return reply.code(403).send({ error: "forbidden" });
     if (!row || row.status !== "REGISTRATION") return reply.code(409).send({ error: "closed" });
+    if (row.advance_count >= row.table_size) return reply.code(400).send({ error: "advance_too_high" });
     const people = entries(row.id)
       .filter((entry) => !row.check_in || entry.checked_in)
       .map((entry) => ({ id: entry.discord_id, name: entry.display_name }));
     if (people.length < 2) return reply.code(400).send({ error: "need_two" });
-    db.prepare(`UPDATE uno_tournaments SET status = 'IN_PROGRESS', started_at = ? WHERE id = ?`).run(Date.now(), row.id);
-    seatRound(row, people, 0, user.discordId);
+    const claimed = db.prepare(`UPDATE uno_tournaments SET status = 'IN_PROGRESS', started_at = ? WHERE id = ? AND status = 'REGISTRATION'`).run(Date.now(), row.id);
+    if (Number(claimed.changes) !== 1) return reply.code(409).send({ error: "closed" });
+    const seated = seatRound(row, people, 0, user.discordId);
+    if (seated) {
+      db.prepare(`UPDATE uno_tournaments SET status = 'REGISTRATION', started_at = NULL WHERE id = ? AND status = 'IN_PROGRESS'`).run(row.id);
+      return reply.code(seated.status).send({ error: seated.error });
+    }
     return bracketOf(row.id);
   });
 
@@ -574,7 +649,8 @@ export function registerUnoRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.get<{ Params: { id: string } }>("/api/play/uno/tables/:id/chat", async (req) => {
+  app.get<{ Params: { id: string } }>("/api/play/uno/tables/:id/chat", async (req, reply) => {
+    if (!userOf(req)) return reply.code(401).send({ error: "auth" });
     const rows = db.prepare(`SELECT id, username, body, at FROM uno_table_chat WHERE run_id = ? AND deleted = 0 ORDER BY id DESC LIMIT 40`).all(req.params.id) as {
       id: number;
       username: string;
@@ -589,6 +665,7 @@ export function registerUnoRoutes(app: FastifyInstance) {
     if (!user) return reply.code(401).send({ error: "auth" });
     const muted = db.prepare(`SELECT 1 FROM play_chat_mutes WHERE game_id = 'uno' AND discord_id = ?`).get(user.discordId);
     if (muted) return reply.code(403).send({ error: "muted" });
+    if (rateLimited(chatHits, user.discordId, 8, 10_000)) return reply.code(429).send({ error: "rate" });
     const text = String(req.body?.text || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 240);
     if (!text) return reply.code(400).send({ error: "empty" });
     db.prepare(`INSERT INTO uno_table_chat (run_id, discord_id, username, body, at, deleted) VALUES (?, ?, ?, ?, ?, 0)`).run(req.params.id, user.discordId, user.displayName, text, Date.now());
@@ -600,6 +677,7 @@ export function registerUnoRoutes(app: FastifyInstance) {
     if (!user) return reply.code(401).send({ error: "auth" });
     const emoji = String(req.body?.emoji || "");
     if (!REACTIONS.includes(emoji as (typeof REACTIONS)[number])) return reply.code(400).send({ error: "reaction" });
+    if (rateLimited(reactHits, user.discordId, 1, 350)) return reply.code(429).send({ error: "rate" });
     db.prepare(`INSERT INTO uno_reactions (run_id, discord_id, username, emoji, at) VALUES (?, ?, ?, ?, ?)`).run(req.params.id, user.discordId, user.displayName, emoji, Date.now());
     return { ok: true };
   });
@@ -650,6 +728,15 @@ export function registerUnoRoutes(app: FastifyInstance) {
     app.post<{ Body: { id?: string } }>("/api/play/uno/dev/playout", async (req) => ({ winnerId: playOutMatch(String(req.body?.id || "")) }));
     app.post("/api/play/uno/dev/sweep", async () => {
       sweepMatches();
+      return { ok: true };
+    });
+    app.post<{ Body: { id?: string } }>("/api/play/uno/dev/tick", async (req) => {
+      runMatchClock(String(req.body?.id || ""));
+      return { ok: true };
+    });
+    app.post<{ Body: { id?: string } }>("/api/play/uno/dev/expire", async (req) => ({ ok: expireMatchClock(String(req.body?.id || "")) }));
+    app.post<{ Body: { id?: string } }>("/api/play/uno/dev/abandon", async (req) => {
+      abandonMatch(String(req.body?.id || ""));
       return { ok: true };
     });
     app.post<{ Body: { count?: number } }>("/api/play/uno/dev/simulate", async (req) => {
