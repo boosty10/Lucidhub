@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { FastifyReply } from "fastify";
 import { config, discordLoginConfigured, ROOT } from "../config.ts";
-import { getModule, listModules, moduleDir, publicPath } from "./registry.ts";
+import { renderHubLogin } from "./hub-pages.ts";
+import { getModule, moduleDir, publicPath } from "./registry.ts";
 import type { GameModule } from "./types.ts";
 
 const ERRORS: Record<string, string> = {
@@ -40,63 +41,13 @@ function page(title: string, body: string, _theme: "duck" | "jflo") {
 
 export function renderLogin(opts: { error?: string; next: string; theme: "duck" | "jflo"; title?: string; lede?: string }) {
   const message = opts.error ? ERRORS[opts.error] || "Something went wrong signing in." : "";
-  const next = encodeURIComponent(opts.next);
-  const dev = config.devFakeLogin
-    ? `<p class="dev-box">Local preview: <a href="/auth/dev?id=1001&next=${next}">Host</a> · <a href="/auth/dev?id=1002&next=${next}">Maya</a> · <a href="/auth/dev?id=1003&next=${next}">Rico</a></p>`
-    : "";
-  const discord = discordLoginConfigured
-    ? `<a id="discord" class="discord" href="/auth/discord?next=${next}"><span aria-hidden="true">🎮</span><span>Sign in with Discord</span><b>↗</b></a>`
-    : `<a id="discord" class="discord" href="/auth/discord?next=${next}" aria-disabled="true"><span aria-hidden="true">🎮</span><span>Sign in with Discord</span><b>↗</b></a><p class="hint">Discord login is not configured yet. A host can still use the local preview below.</p>`;
-  const body = `<div class="orb one"></div><div class="orb two"></div><div class="watermark">DUCK</div>
-    <header class="topbar"><a class="brand" href="/play"><span class="crown">♛</span><span>Duck <b>Race</b></span></a><div class="bar-right"><a class="join" href="https://discord.com" target="_blank" rel="noreferrer">JOIN DISCORD ↗</a></div></header>
-    <main class="login-page"><span class="float-duck left" aria-hidden="true">🦆</span><span class="float-duck right" aria-hidden="true">🦆</span>
-    <section class="panel login-panel">
-      <div class="kicker"><span></span> DUCK RACE TOURNAMENTS <span></span></div>
-      <p class="kicker" style="justify-content:center">MORE THAN GAMES.</p>
-      <h1>Play. Compete. <span>Win.</span></h1>
-      <div class="kicker" style="justify-content:center">DUCK RACE</div>
-      <p class="sub">${opts.lede ?? "Sign in with Discord to dress your duck, take a seat in the lobby, and race for the crown."}</p>
-      <p id="err" class="error"${message ? "" : " hidden"}>${message}</p>
-      ${discord}
-      ${dev}
-      <div class="kicker" style="justify-content:center;margin-top:16px"><i></i> TOURNAMENT READY <span style="letter-spacing:1px">DISCORD AUTHENTICATION</span></div>
-    </section></main>`;
-  return page(opts.title ?? "Duck Race", body, "duck");
-}
-
-export function renderDirectory() {
-  const cards = listModules()
-    .filter((loaded) => !loaded.game.manifest.skeleton || config.devFakeLogin)
-    .map((loaded) => {
-      const manifest = loaded.game.manifest;
-      const path = publicPath(loaded.game);
-      const note = manifest.skeleton ? "Skeleton" : `${manifest.minPlayers}–${manifest.maxPlayers} players`;
-      return `<a class="card" href="${path}"><div class="icon">${manifest.icon}</div><h2>${escapeText(manifest.name)}</h2><p>${escapeText(manifest.description)}</p><div class="meta">${note}</div></a>`;
-    })
-    .join("");
-  const body = `<div class="watermark">DUCK</div><header class="topbar"><a class="brand" href="/play"><span class="crown">♛</span> Duck <b>Race</b></a><nav><a href="/ducks/lobby">Lobby</a><a class="active" href="/play">Games</a><a href="/ducks">Play</a><a href="/ducks/leaderboard">Leaderboard</a><a href="/ducks/champions">Champions</a></nav><div class="bar-right"><a class="join" href="https://discord.com" target="_blank" rel="noreferrer">JOIN DISCORD ↗</a></div></header>
-    <div class="wrap"><div class="kicker"><i></i> DUCK RACE HUB</div><h1>More than <span>games.</span></h1><p class="sub">One login. A live lobby. A shared-seed race. Pick a game and take a seat.</p><div class="cards">${cards || "<p>No games are listed yet.</p>"}</div></div>`;
-  return page("Games — Jflo Hub", body, "jflo");
-}
-
-export function renderProfile() {
-  const body = `<div class="wrap" id="profile"><header class="top" id="header"></header><h1>Profile</h1><p class="muted">One name on the hub. Each game keeps its own look.</p><form id="form" class="panel stack"><label>Display name <input id="displayName" maxlength="24"></label><button class="primary" type="submit">Save</button><p id="status" class="muted"></p></form><div id="looks"></div></div>
-    <script type="module">
-      import { api, escapeHtml, header, bindLogout, context } from "/platform/hub-ui.js";
-      const ctx = await context();
-      const me = await (await api("/api/play/me")).json();
-      document.getElementById("header").innerHTML = header(me, "profile", { ...ctx, prefix: "/play", game: ctx.game });
-      bindLogout();
-      document.getElementById("displayName").value = me.displayName || "";
-      const looks = document.getElementById("looks");
-      looks.innerHTML = (me.games || []).map((game) => \`<section class="panel"><h2>\${escapeHtml(game.icon)} \${escapeHtml(game.name)}</h2><p class="muted">\${escapeHtml(game.summary || "No look saved yet.")}</p><p><a href="\${game.path}">Open</a></p></section>\`).join("");
-      document.getElementById("form").onsubmit = async (e) => {
-        e.preventDefault();
-        const res = await api("/api/play/me", { method: "POST", body: JSON.stringify({ displayName: document.getElementById("displayName").value }) });
-        document.getElementById("status").textContent = res.ok ? "Saved." : "Could not save.";
-      };
-    </script>`;
-  return page("Profile — Jflo Hub", body, "jflo");
+  return renderHubLogin({
+    message,
+    next: opts.next,
+    dev: config.devFakeLogin,
+    discordOff: !discordLoginConfigured,
+    lede: opts.lede ?? "Sign in with Discord to dress your duck, take a seat in the lobby, and race for the crown.",
+  });
 }
 
 export function renderDenied(prefix: string) {
@@ -106,7 +57,7 @@ export function renderDenied(prefix: string) {
 
 export function renderGenericHome(game: GameModule) {
   const path = publicPath(game);
-  const body = `<div class="wrap"><header class="top"><a class="brand" href="/play">Jflo <b>Hub</b></a><nav><a href="${path}">${escapeText(game.manifest.homeLabel || "Play")}</a><a href="${path}/lobby">Lobby</a><a href="/play">Games</a></nav></header>
+  const body = `<div class="wrap"><header class="top"><a class="brand" href="/play">JFLO <b>GAMES</b></a><nav><a href="/play">Hub</a><a href="${path}">${escapeText(game.manifest.homeLabel || "Play")}</a><a href="${path}/lobby">Lobby</a></nav></header>
     <h1>${game.manifest.icon} ${escapeText(game.manifest.name)}</h1>
     <p class="muted">${escapeText(game.manifest.description)}</p>
     <p><a class="primary" href="${path}/lobby">Enter lobby</a></p></div>`;

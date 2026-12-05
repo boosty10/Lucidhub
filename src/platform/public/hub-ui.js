@@ -59,10 +59,11 @@ export function header(me, active, ctx) {
   const who = me
     ? `<span class="who"><img src="${escapeHtml(me.avatar)}" alt="">${escapeHtml(me.displayName)}</span><button type="button" class="signout" id="logout">Sign out</button>`
     : "";
-  return `<a class="brand" href="${prefix}"><span class="crown" aria-hidden="true">♛</span><span>Duck <b>Race</b></span></a>
+  return `<a class="brand" href="/play"><span class="crown" aria-hidden="true">♛</span><span>JFLO <b>GAMES</b></span></a>
     <nav>
+      ${item("/play", "hub", "Hub")}
       ${item(`${prefix}/lobby`, "lobby", "Lobby")}
-      ${item("/play", "games", "Games")}
+      ${item("/play/games", "games", "Games")}
       ${item(prefix, "duck", "Play")}
       ${item(`${prefix}/leaderboard`, "board", "Leaderboard")}
       ${item(`${prefix}/champions`, "champs", "Champions")}

@@ -43,16 +43,16 @@ import {
   setReady,
   startRun,
 } from "./lobby.ts";
+import { hubHome, setHubNotify } from "./hub-data.ts";
+import { renderHub, type HubView } from "./hub-pages.ts";
 import {
   modulePage,
   platformHtml,
   renderDenied,
-  renderDirectory,
   renderGenericHome,
   renderGenericLobby,
   renderGenericRun,
   renderLogin,
-  renderProfile,
   sendHtml,
 } from "./pages.ts";
 import { capsFor, can, isAdmin, isHubAdmin, isStaff, ownerId, roleOf, staffRoster, type StaffAction } from "./roles.ts";
@@ -245,6 +245,18 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     if (req.body?.displayName !== undefined) upsertPlayUser({ id: player.user.discordId, displayName: String(req.body.displayName) });
     const user = getPlayUser(player.user.discordId)!;
     return mePayload(null, user, player.row);
+  });
+
+  app.get<{ Querystring: { q?: string; offset?: string; limit?: string } }>("/api/play/hub", async (req, reply) => {
+    const player = requirePlayer(req, reply);
+    if (!player) return;
+    return hubHome(player.user, { q: req.query.q, offset: Number(req.query.offset) || 0, limit: Number(req.query.limit) || 40 });
+  });
+
+  app.post<{ Body: { on?: boolean } }>("/api/play/notify", async (req, reply) => {
+    const player = requirePlayer(req, reply);
+    if (!player) return;
+    return { on: setHubNotify(player.user.discordId, Boolean(req.body?.on)) };
   });
 
   app.get("/api/play/admin/overview", async (req, reply) => {
@@ -687,11 +699,20 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     return clearBots(game.manifest.id);
   });
 
-  app.get("/play", async (req, reply) => gatePage(req, reply, "/play", "jflo", () => renderDirectory()));
-  app.get("/play/profile", async (req, reply) => {
-    if (!sessionFromRequest(req)) return sendHtml(reply, renderLogin({ next: "/play/profile", theme: "jflo" }));
-    return sendHtml(reply, renderProfile());
-  });
+  const hubPages: HubView[] = ["games", "events", "tournaments", "giveaways", "leaderboards", "notifications", "profile", "partners"];
+  const sendHub = (page: HubView) => async (req: FastifyRequest, reply: FastifyReply) => {
+    const query = req.query as { error?: string; q?: string; offset?: string };
+    const path = req.url.split("?")[0] || "/play";
+    if (!sessionFromRequest(req) || query.error) {
+      return sendHtml(reply, renderLogin({ error: query.error, next: path, theme: "jflo", lede: "One Discord login for the lobby, every game, and the events on JFLO Games." }));
+    }
+    const row = sessionFromRequest(req)!;
+    const user = getPlayUser(row.discordId) ?? upsertPlayUser({ id: row.discordId, username: row.username, avatar: row.avatar, globalName: row.username });
+    const data = hubHome(user, { q: query.q, offset: Number(query.offset) || 0, limit: 40 });
+    return sendHtml(reply, renderHub(page, data, String(query.q ?? "")));
+  };
+  app.get("/play", sendHub("lobby"));
+  for (const page of hubPages) app.get(`/play/${page}`, sendHub(page));
 
   for (const loaded of listModules()) {
     for (const prefix of mounts(loaded.game)) {
