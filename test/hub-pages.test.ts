@@ -67,6 +67,8 @@ describe("JFLO Games hub pages", () => {
     expect(page.body).toContain("PLAY. COMPETE.");
     expect(page.body).toContain("WIN TOGETHER.");
     expect(page.body).toContain("Duck Race");
+    expect(page.body).toContain("UNO");
+    expect(page.body).toContain("/play/uno");
     expect(page.body).toContain("Waiting for Host");
     expect(page.body).toContain("No active games right now.");
     expect(page.body).toContain("No upcoming events.");
@@ -127,9 +129,9 @@ describe("JFLO Games hub pages", () => {
     const hub = await app.inject({ method: "GET", url: "/api/play/hub", cookies: { hub_sid: token } });
     const body = hub.json() as { me: { notify: boolean }; stats: { gamesAvailable: number; activeRooms: number; yourEntries: number; tournaments: number }; notifications: unknown[]; games: { id: string }[] };
     expect(body.me.notify).toBe(true);
-    expect(body.stats).toEqual({ gamesAvailable: 1, activeRooms: 0, yourEntries: 0, tournaments: 0 });
+    expect(body.stats).toEqual({ gamesAvailable: 2, activeRooms: 0, yourEntries: 0, tournaments: 0 });
     expect(body.notifications).toEqual([]);
-    expect(body.games.map((game) => game.id)).toEqual(["duck-race"]);
+    expect(body.games.map((game) => game.id)).toEqual(["duck-race", "uno"]);
     const lobby = await app.inject({ method: "GET", url: "/play", cookies: { hub_sid: token } });
     expect(lobby.body).toContain("You're on the list");
   });

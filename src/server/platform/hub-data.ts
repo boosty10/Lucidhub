@@ -109,7 +109,7 @@ function artFor(id: string, name: string): GameArt {
   const s = `${id} ${name}`.toLowerCase();
   if (s.includes("duck")) return "duck";
   if (s.includes("wheel") || s.includes("spin")) return "wheel";
-  if (s.includes("poker") || s.includes("card")) return "cards";
+  if (s.includes("uno") || s.includes("poker") || s.includes("card")) return "cards";
   return "generic";
 }
 
@@ -122,6 +122,7 @@ interface RoomSql {
   code: string;
   game_id: string;
   status: string;
+  run_id: string | null;
 }
 
 export function hubHome(user: PlayUser, opts: { q?: string; offset?: number; limit?: number } = {}): HubHome {
@@ -139,7 +140,7 @@ export function hubHome(user: PlayUser, opts: { q?: string; offset?: number; lim
     });
   const nameByGame = new Map(hosted.map((item) => [item.id, item.loaded.game.manifest.name]));
 
-  const rooms = db.prepare(`SELECT code, game_id, status FROM play_rooms WHERE status IN ('open', 'running')`).all() as unknown as RoomSql[];
+  const rooms = db.prepare(`SELECT code, game_id, status, run_id FROM play_rooms WHERE status IN ('open', 'running')`).all() as unknown as RoomSql[];
   const mine = new Set(
     (db.prepare(`SELECT code FROM play_room_members WHERE discord_id = ?`).all(user.discordId) as { code: string }[]).map((row) => row.code),
   );
@@ -178,11 +179,12 @@ export function hubHome(user: PlayUser, opts: { q?: string; offset?: number; lim
     for (const room of gameRooms) {
       if (room.status !== "running" && room.status !== "open") continue;
       const yours = mine.has(room.code);
+      const running = room.status === "running" && room.run_id;
       live.push({
-        id: `${item.id}-room-${live.length}`,
+        id: `${item.id}-room-${room.code}`,
         title: manifest.name,
-        detail: yours ? `Your room · ${room.code}` : room.status === "running" ? "A room is racing" : "A hosted room is open",
-        href: yours ? `${item.path}/lobby` : item.path,
+        detail: yours ? `Your room · ${room.code}` : running ? "A room is in progress" : "A hosted room is open",
+        href: running && yours ? `${item.path}/run/${room.run_id}` : item.path,
       });
     }
   }

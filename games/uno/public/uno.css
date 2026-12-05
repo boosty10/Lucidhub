@@ -1,0 +1,73 @@
+.uno-page { width: min(1100px, calc(100% - 28px)); }
+.uno-page h1 { font-size: 46px; }
+.room-code { font-family: Georgia, serif; font-style: italic; font-size: 28px; color: var(--accent-2); margin: 6px 0; }
+.felt {
+  background:
+    radial-gradient(circle at 50% 40%, rgba(242, 79, 154, .16), transparent 42%),
+    linear-gradient(160deg, #2a1020, #120810 70%);
+  border: 1px solid rgba(255, 143, 192, .4);
+  border-radius: 28px;
+  padding: 18px 16px 12px;
+  box-shadow: inset 0 0 80px rgba(0, 0, 0, .45), 0 20px 60px rgba(0, 0, 0, .35);
+}
+.opp-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-bottom: 14px; }
+.seat {
+  min-width: 120px; max-width: 180px; flex: 1;
+  background: rgba(9, 6, 10, .72); border: 1px solid var(--line); border-radius: 16px; padding: 8px 10px;
+}
+.seat.turn { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 22px rgba(242, 79, 154, .35); }
+.seat strong { display: block; font-size: 13px; }
+.seat small { color: var(--muted); font-size: 11px; }
+.seat .mini { display: flex; gap: 3px; margin-top: 6px; min-height: 28px; }
+.mini i {
+  width: 14px; height: 20px; border-radius: 3px; background: #1b0e16; border: 1px solid rgba(255, 143, 192, .45);
+}
+.pile-row { display: flex; align-items: center; justify-content: center; gap: 28px; min-height: 168px; }
+.pile { text-align: center; }
+.pile p { margin: 6px 0 0; color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 900; }
+.card, .card-back {
+  width: 92px; height: 132px; border-radius: 12px; border: 0; padding: 8px;
+  display: inline-flex; flex-direction: column; justify-content: space-between;
+  font-weight: 900; cursor: pointer; position: relative;
+  box-shadow: 0 10px 18px rgba(0, 0, 0, .35);
+  background: var(--card, #222); color: #fff;
+}
+.card-back {
+  background:
+    repeating-linear-gradient(45deg, #f24f9a 0 8px, #ff8fc0 8px 16px);
+  color: #190b12; cursor: pointer; align-items: center; justify-content: center; font-family: Georgia, serif; font-style: italic; font-size: 22px;
+}
+.card .corner { font-size: 13px; line-height: 1; text-align: left; }
+.card .corner.end { text-align: right; transform: rotate(180deg); }
+.card strong { font-family: Georgia, serif; font-style: italic; font-size: 28px; text-align: center; text-shadow: 0 2px 0 rgba(0, 0, 0, .25); }
+.card.RED { --card: #d7263d; }
+.card.YELLOW { --card: #f6d324; color: #2a1c00; }
+.card.GREEN { --card: #1f9d55; }
+.card.BLUE { --card: #2f6fed; }
+.card.WILD {
+  background: linear-gradient(135deg, #d7263d, #e0a106 34%, #1f9d55 67%, #2f6fed);
+  color: #fff;
+}
+.hand { display: flex; gap: 8px; overflow-x: auto; padding: 16px 4px 8px; scroll-snap-type: x mandatory; }
+.hand .card { scroll-snap-align: center; flex: 0 0 auto; }
+.hand .card.hot { transform: translateY(-10px); box-shadow: 0 16px 24px rgba(242, 79, 154, .35); }
+.hand .card.dim { opacity: .45; filter: grayscale(.25); }
+.hand .card:disabled { cursor: default; }
+.status-line { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin: 8px 0 12px; flex-wrap: wrap; }
+.clock { font-variant-numeric: tabular-nums; font-weight: 900; color: var(--gold); }
+.banner { margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: #2a1020; border: 1px solid var(--accent); color: var(--pink-soft); font-weight: 700; }
+.log { max-height: 180px; overflow: auto; margin-top: 12px; }
+.log p { margin: 0 0 6px; color: var(--muted-2); font-size: 13px; }
+.colors { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+.colors button { min-width: 84px; }
+.overlay {
+  position: fixed; inset: 0; background: rgba(8, 4, 8, .72); display: grid; place-items: center; z-index: 30; padding: 18px;
+}
+.overlay[hidden] { display: none; }
+.overlay .panel { width: min(420px, 100%); text-align: center; }
+.winner-name { font-family: Georgia, serif; font-style: italic; font-size: 36px; color: var(--accent-2); margin: 6px 0 12px; }
+@media (max-width: 700px) {
+  .card, .card-back { width: 74px; height: 108px; }
+  .card strong { font-size: 22px; }
+  .uno-page h1 { font-size: 34px; }
+}
