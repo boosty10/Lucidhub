@@ -14,6 +14,9 @@ import {
   playCards,
 } from "../games/uno/logic/engine.ts";
 import { dealGame } from "../games/uno/match.ts";
+import { sameNumberMates } from "../games/uno/drop.ts";
+import { nextOccurrence } from "../games/uno/series.ts";
+import { simulateCrowd } from "../games/uno/simulate.ts";
 import { db } from "../src/server/db.ts";
 import type { Card, CardColor, ClientGameState } from "../games/uno/logic/types.ts";
 
@@ -468,6 +471,56 @@ describe("UNO privacy, cleanup, and tournaments", () => {
     expect(chat.statusCode).toBe(200);
     const prize = await post(host, `/api/play/uno/tournaments/${tid}/prize`, { status: "DELIVERED" });
     expect((prize.json() as { prizeStatus: string }).prizeStatus).toBe("DELIVERED");
+  });
+
+  it("lets the host forfeit one seat without blocking that person", async () => {
+    const host = await login("1001");
+    const maya = await login("1002");
+    const room = await post(host, "/api/play/uno/rooms", { kind: "private", seats: 2, fillBots: false });
+    const code = (room.json() as { room: { code: string } }).room.code;
+    await post(maya, "/api/play/uno/rooms/join", { code });
+    const started = await post(host, `/api/play/uno/rooms/${code}/start`, {});
+    const id = (started.json() as { id: string }).id;
+    expect((await post(maya, `/api/play/uno/tables/${id}/kick`, { playerId: "1001" })).statusCode).toBe(403);
+    const kicked = await post(host, `/api/play/uno/tables/${id}/kick`, { playerId: "1002" });
+    expect(kicked.statusCode).toBe(200);
+    const refused = await post(maya, `/api/play/uno/match/${id}`, { action: "draw" });
+    expect(refused.statusCode).toBe(403);
+    expect((refused.json() as { error: string }).error).toBe("forfeited");
+    const again = await post(maya, "/api/play/uno/rooms", { kind: "private", seats: 2, fillBots: false });
+    expect(again.statusCode).toBe(200);
+  });
+
+  it("opens the next recurring tournament and runs a dev-only stress table", async () => {
+    const host = await login("1001");
+    const saved = await post(host, "/api/play/uno/series", { name: "Friday Night UNO", weekdays: "0,1,2,3,4,5,6", startTime: "20:00", timeZone: "America/New_York" });
+    expect(saved.statusCode).toBe(200);
+    const opened = (saved.json() as { opened: { name: string }[] }).opened;
+    expect(opened[0]?.name).toContain("Friday Night UNO");
+    const listed = await app.inject({ method: "GET", url: "/api/play/uno/tournaments", cookies: { hub_sid: host } });
+    expect(JSON.stringify(listed.json())).toContain("Friday Night UNO");
+    const stress = await post(host, "/api/play/uno/dev/simulate", { count: 4 });
+    expect(stress.statusCode).toBe(200);
+    expect((stress.json() as { champion: string; players: number }).players).toBe(4);
+    expect((stress.json() as { champion: string }).champion).toMatch(/^Sim /);
+    const badges = await app.inject({ method: "GET", url: "/api/play/uno/badges?ids=1001", cookies: { hub_sid: host } });
+    expect(JSON.stringify(badges.json())).toContain("MOD");
+    expect(JSON.stringify(badges.json())).not.toContain("sim-");
+  });
+});
+
+describe("UNO helpers", () => {
+  it("offers a same-number drop the way the table does", () => {
+    const hand = [
+      { id: "a", color: "RED", value: "5" },
+      { id: "b", color: "BLUE", value: "5" },
+      { id: "c", color: "GREEN", value: "9" },
+    ];
+    expect(sameNumberMates(hand, hand[0]!, false).map((card) => card.id)).toEqual(["b"]);
+    expect(sameNumberMates(hand, { id: "w", color: null, value: "WILD" }, false)).toEqual([]);
+    const at = nextOccurrence({ weekdays: "0,1,2,3,4,5,6", startTime: "00:00", timeZone: "UTC" }, new Date("2026-06-01T12:00:00Z"));
+    expect(at?.toISOString()).toBe("2026-06-02T00:00:00.000Z");
+    expect(simulateCrowd(4).players).toBe(4);
   });
 });
 

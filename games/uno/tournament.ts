@@ -12,7 +12,9 @@ import { isStaff, roleOf } from "../../src/server/platform/roles.ts";
 import { startRoster } from "../../src/server/platform/lobby.ts";
 import { finishPlayEvent, getPlayUser, insertPlayEvent } from "../../src/server/platform/store.ts";
 import type { RunPlayer } from "../../src/server/platform/types.ts";
-import { onMatchFinished, playOutMatch, setMatchLimits, setTablePaused, sweepMatches } from "./match.ts";
+import { forfeitSeat, onMatchFinished, playOutMatch, setMatchLimits, setTablePaused, sweepMatches } from "./match.ts";
+import { describeSeries, nextOccurrence } from "./series.ts";
+import { simulateCrowd } from "./simulate.ts";
 
 export function ensureUnoSchema() {
   db.exec(`
@@ -79,7 +81,31 @@ export function ensureUnoSchema() {
       emoji TEXT NOT NULL,
       at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS uno_series (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      weekdays TEXT NOT NULL,
+      start_time TEXT NOT NULL,
+      time_zone TEXT NOT NULL DEFAULT 'America/New_York',
+      table_size INTEGER NOT NULL DEFAULT 5,
+      max_players INTEGER NOT NULL DEFAULT 100,
+      turn_seconds INTEGER NOT NULL DEFAULT 30,
+      advance_count INTEGER NOT NULL DEFAULT 1,
+      check_in INTEGER NOT NULL DEFAULT 0,
+      prize_description TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL
+    );
   `);
+  for (const [column, definition] of [
+    ["series_id", "TEXT"],
+    ["scheduled_start_at", "INTEGER"],
+    ["auto_start", "INTEGER NOT NULL DEFAULT 1"],
+    ["mode", "TEXT NOT NULL DEFAULT 'LIVE'"],
+  ] as const) {
+    const cols = db.prepare(`PRAGMA table_info(uno_tournaments)`).all() as { name: string }[];
+    if (!cols.some((col) => col.name === column)) db.exec(`ALTER TABLE uno_tournaments ADD COLUMN ${column} ${definition}`);
+  }
 }
 
 ensureUnoSchema();
@@ -230,7 +256,7 @@ function seatRound(row: TournamentRow, people: { id: string; name: string }[], r
 
 function crown(row: TournamentRow, winner: { id: string; name: string }) {
   const now = Date.now();
-  db.prepare(`UPDATE uno_tournaments SET status = 'COMPLETED', champion_id = ?, champion_name = ?, finished_at = ? WHERE id = ?`).run(winner.id, winner.name, now, row.id);
+  db.prepare(`UPDATE uno_tournaments SET status = 'COMPLETED', champion_id = ?, champion_name = ?, finished_at = ?, mode = COALESCE(mode, 'LIVE') WHERE id = ?`).run(winner.id, winner.name, now, row.id);
   const eventId = id();
   insertPlayEvent("uno", { id: eventId, title: row.name, seed: 0, names: [winner.name], startedAt: now }, { players: [{ id: winner.id, name: winner.name }], names: [winner.name], tournamentId: row.id });
   finishPlayEvent(eventId, winner.name, winner.id, [{ id: winner.id, name: winner.name, place: 1 }]);
@@ -267,7 +293,7 @@ onMatchFinished((runId, winnerId, advancerIds) => {
 });
 
 export function resetTournaments() {
-  for (const table of ["uno_reactions", "uno_table_chat", "uno_fan_picks", "uno_bracket_tables", "uno_rounds", "uno_entries", "uno_tournaments"]) {
+  for (const table of ["uno_reactions", "uno_table_chat", "uno_fan_picks", "uno_bracket_tables", "uno_rounds", "uno_entries", "uno_tournaments", "uno_series"]) {
     try {
       db.prepare(`DELETE FROM ${table}`).run();
     } catch {
@@ -322,7 +348,8 @@ function renderTournaments(staff: boolean) {
     .map((row) => `<article class="panel"><h2>${esc(row.name)}</h2><p class="hint">${esc(row.status)} · ${row.entrants} entered · ${esc(row.prize || "Prize to be announced")} · ${esc(row.prizeStatus)}</p><p><a class="secondary" href="/play/uno/bracket/${esc(row.id)}">Bracket</a></p><div class="actions" data-id="${esc(row.id)}"></div></article>`)
     .join("");
   const form = staff
-    ? `<section class="panel"><h2>Host a tournament</h2><label>Name <input id="tName" value="Friday Night UNO"></label><label>Table size <input id="tSize" type="number" min="2" max="10" value="5"></label><label>Advance <input id="tAdv" type="number" min="1" max="2" value="1"></label><label>Prize <input id="tPrize" value="JFLO crown"></label><label><input id="tCheck" type="checkbox"> Check-in required</label><button class="primary" id="createT" type="button">Create</button></section>`
+    ? `<section class="panel"><h2>Host a tournament</h2><label>Name <input id="tName" value="Friday Night UNO"></label><label>Table size <input id="tSize" type="number" min="2" max="10" value="5"></label><label>Advance <input id="tAdv" type="number" min="1" max="2" value="1"></label><label>Prize <input id="tPrize" value="JFLO crown"></label><label><input id="tCheck" type="checkbox"> Check-in required</label><button class="primary" id="createT" type="button">Create</button></section>
+    <section class="panel"><h2>Recurring series</h2><p class="hint">The hub clock opens the next sign-up and starts it when that time arrives and at least two people have joined.</p><label>Name <input id="sName" value="Friday Night UNO"></label><label>Weekdays <input id="sDays" value="5" placeholder="5 or 1,3,5"></label><label>Time <input id="sTime" value="20:00"></label><button class="primary" id="createS" type="button">Save series</button></section>`
     : "";
   return page(
     "UNO tournaments",
@@ -346,8 +373,93 @@ function renderTournaments(staff: boolean) {
         const res = await api("/api/play/uno/tournaments", { method: "POST", body: JSON.stringify({ name: document.getElementById("tName").value, tableSize: Number(document.getElementById("tSize").value), advance: Number(document.getElementById("tAdv").value), prize: document.getElementById("tPrize").value, checkIn: document.getElementById("tCheck").checked }) });
         if (res.ok) location.reload();
       };
+      const series = document.getElementById("createS");
+      if (series) series.onclick = async () => {
+        const res = await api("/api/play/uno/series", { method: "POST", body: JSON.stringify({ name: document.getElementById("sName").value, weekdays: document.getElementById("sDays").value, startTime: document.getElementById("sTime").value }) });
+        if (res.ok) location.reload();
+      };
     </script>`,
   );
+}
+
+interface SeriesRow {
+  id: string;
+  name: string;
+  weekdays: string;
+  start_time: string;
+  time_zone: string;
+  table_size: number;
+  max_players: number;
+  turn_seconds: number;
+  advance_count: number;
+  check_in: number;
+  prize_description: string | null;
+  active: number;
+}
+
+function openSeriesDate(series: SeriesRow, now: Date) {
+  const at = nextOccurrence({ weekdays: series.weekdays, startTime: series.start_time, timeZone: series.time_zone }, now);
+  if (!at) return null;
+  const when = at.toLocaleDateString("en-US", { timeZone: series.time_zone, month: "short", day: "numeric" });
+  const tid = id();
+  db.prepare(
+    `INSERT INTO uno_tournaments (id, name, status, table_size, max_players, turn_seconds, advance_count, check_in, prize_description, prize_status, created_at, series_id, scheduled_start_at, auto_start, mode)
+     VALUES (?, ?, 'REGISTRATION', ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, 1, 'LIVE')`,
+  ).run(tid, `${series.name} · ${when}`, series.table_size, series.max_players, series.turn_seconds, series.advance_count, series.check_in, series.prize_description, Date.now(), series.id, at.getTime());
+  return { id: tid, at: at.getTime(), name: `${series.name} · ${when}` };
+}
+
+export function ensureSeries(now = new Date()) {
+  const list = db.prepare(`SELECT * FROM uno_series WHERE active = 1`).all() as unknown as SeriesRow[];
+  const created: { id: string; at: number; name: string }[] = [];
+  for (const series of list) {
+    const open = db.prepare(`SELECT id FROM uno_tournaments WHERE series_id = ? AND status = 'REGISTRATION'`).get(series.id);
+    if (open) continue;
+    const next = openSeriesDate(series, now);
+    if (next) created.push(next);
+  }
+  return created;
+}
+
+export function tickAutoStart(now = Date.now()) {
+  ensureSeries(new Date(now));
+  const due = db.prepare(`SELECT * FROM uno_tournaments WHERE status = 'REGISTRATION' AND auto_start = 1 AND scheduled_start_at IS NOT NULL AND scheduled_start_at <= ?`).all(now) as unknown as TournamentRow[];
+  const started: string[] = [];
+  for (const row of due) {
+    const people = entries(row.id)
+      .filter((entry) => !row.check_in || entry.checked_in)
+      .map((entry) => ({ id: entry.discord_id, name: entry.display_name }));
+    if (people.length < 2) continue;
+    db.prepare(`UPDATE uno_tournaments SET status = 'IN_PROGRESS', started_at = ? WHERE id = ?`).run(now, row.id);
+    seatRound(row, people, 0, people[0]!.id);
+    started.push(row.id);
+  }
+  return started;
+}
+
+const seriesClock = setInterval(() => {
+  try {
+    tickAutoStart();
+  } catch {
+    /* a bad row must not stop the hub */
+  }
+}, 60_000);
+seriesClock.unref?.();
+
+function badgesFor(ids: string[]) {
+  const unique = [...new Set(ids.filter(Boolean))].slice(0, 80);
+  const champs = db.prepare(`SELECT champion_id FROM uno_tournaments WHERE status = 'COMPLETED' AND IFNULL(mode, 'LIVE') = 'LIVE' AND champion_id IS NOT NULL`).all() as unknown as { champion_id: string }[];
+  const out: Record<string, { kind: string; label: string; icon: string; tip: string }[]> = {};
+  for (const discordId of unique) {
+    const wins = champs.filter((row) => row.champion_id === discordId).length;
+    const list: { kind: string; label: string; icon: string; tip: string }[] = [];
+    if (isStaff(discordId)) list.push({ kind: "mod", label: "MOD", icon: "", tip: "JFLO moderator" });
+    if (wins >= 2) list.push({ kind: "multi", label: `×${wins}`, icon: "👑", tip: `Won ${wins} JFLO tournaments` });
+    else if (wins === 1) list.push({ kind: "champ", label: "Champion", icon: "👑", tip: "Won a JFLO tournament" });
+    else list.push({ kind: "new", label: "New", icon: "🎂", tip: "Playing their first JFLO tournament" });
+    out[discordId] = list.slice(0, 2);
+  }
+  return out;
 }
 
 export function registerUnoRoutes(app: FastifyInstance) {
@@ -492,6 +604,41 @@ export function registerUnoRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  app.get<{ Querystring: { ids?: string } }>("/api/play/uno/badges", async (req) => badgesFor(String(req.query.ids || "").split(",")));
+
+  app.post<{ Params: { id: string }; Body: { playerId?: string } }>("/api/play/uno/tables/:id/kick", async (req, reply) => {
+    const user = userOf(req);
+    if (!user) return reply.code(401).send({ error: "auth" });
+    const host = db.prepare(`SELECT host_id FROM play_rooms WHERE run_id = ?`).get(req.params.id) as { host_id: string } | undefined;
+    if (!isStaff(user.discordId) && host?.host_id !== user.discordId) return reply.code(403).send({ error: "forbidden" });
+    const playerId = String(req.body?.playerId || "");
+    if (playerId === user.discordId) return reply.code(400).send({ error: "self" });
+    if (!forfeitSeat(req.params.id, playerId)) return reply.code(404).send({ error: "not_seated" });
+    return { ok: true, forfeited: playerId };
+  });
+
+  app.post<{ Body: { name?: string; weekdays?: string; startTime?: string; timeZone?: string; tableSize?: number; prize?: string } }>("/api/play/uno/series", async (req, reply) => {
+    const user = userOf(req);
+    if (!user || !isStaff(user.discordId)) return reply.code(403).send({ error: "forbidden" });
+    const sid = id();
+    const weekdays = String(req.body?.weekdays || "5");
+    const startTime = /^\d{1,2}:\d{2}$/.test(String(req.body?.startTime || "")) ? String(req.body?.startTime) : "20:00";
+    const timeZone = String(req.body?.timeZone || "America/New_York");
+    const name = String(req.body?.name || "Friday Night UNO").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60) || "Friday Night UNO";
+    db.prepare(
+      `INSERT INTO uno_series (id, name, weekdays, start_time, time_zone, table_size, max_players, turn_seconds, advance_count, check_in, prize_description, active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 100, 30, 1, 0, ?, 1, ?)`,
+    ).run(sid, name, weekdays, startTime, timeZone, Math.max(2, Math.min(10, Number(req.body?.tableSize) || 5)), String(req.body?.prize || "JFLO crown").slice(0, 120), Date.now());
+    const opened = ensureSeries();
+    return { id: sid, description: describeSeries({ weekdays, startTime, timeZone }), opened };
+  });
+
+  app.post("/api/play/uno/series/tick", async (req, reply) => {
+    const user = userOf(req);
+    if (!user || !isStaff(user.discordId)) return reply.code(403).send({ error: "forbidden" });
+    return { started: tickAutoStart() };
+  });
+
   if (config.devFakeLogin) {
     app.post<{ Body: { finishedGraceMs?: number; idleMs?: number } }>("/api/play/uno/dev/limits", async (req) => {
       setMatchLimits({
@@ -504,6 +651,15 @@ export function registerUnoRoutes(app: FastifyInstance) {
     app.post("/api/play/uno/dev/sweep", async () => {
       sweepMatches();
       return { ok: true };
+    });
+    app.post<{ Body: { count?: number } }>("/api/play/uno/dev/simulate", async (req) => {
+      const result = simulateCrowd(Number(req.body?.count) || 4);
+      const tid = id();
+      db.prepare(
+        `INSERT INTO uno_tournaments (id, name, status, table_size, max_players, turn_seconds, advance_count, check_in, prize_description, prize_status, champion_id, champion_name, created_at, finished_at, mode)
+         VALUES (?, 'Stress test', 'COMPLETED', 5, ?, 30, 1, 0, '', 'PENDING', ?, ?, ?, ?, 'SIMULATION')`,
+      ).run(tid, result.players, result.championId, result.champion, Date.now(), Date.now());
+      return result;
     });
   }
 }

@@ -30,6 +30,8 @@ export interface Seat {
   id: string;
   name: string;
   bot: boolean;
+  /** This table only. The person can still join other games. */
+  forfeit?: boolean;
 }
 
 interface Table {
@@ -89,6 +91,20 @@ export function onMatchFinished(fn: FinishHook) {
 export function setTablePaused(runId: string, paused: boolean) {
   const table = tables.get(runId);
   if (table) table.paused = paused;
+}
+
+/** Staff or the room host only. The seat draws and passes until the table ends. */
+export function forfeitSeat(runId: string, userId: string) {
+  const table = tables.get(runId);
+  const seat = table?.roster.find((item) => item.id === userId);
+  if (!table || !seat || seat.bot) return false;
+  seat.forfeit = true;
+  const player = current(table.state);
+  if (player?.userId === userId && table.state.phase === "PLAYING") {
+    timeoutAct(table.state);
+    publish(table);
+  }
+  return true;
 }
 
 export function playOutMatch(runId: string) {
@@ -309,6 +325,12 @@ function tick(id: string) {
   const player = current(table.state);
   if (!player) return;
   const before = table.state.updatedAt;
+  const seat = table.roster.find((item) => item.id === player.userId);
+  if (seat?.forfeit) {
+    timeoutAct(table.state);
+    if (table.state.updatedAt !== before) publish(table);
+    return;
+  }
   if (player.userId.startsWith("bot-")) {
     if (Date.now() < table.botNotBefore) return;
     actBot(table.state);
@@ -327,6 +349,7 @@ function seatedView(table: Table, viewerId: string | null) {
     title: table.title,
     winnerName: winner?.name ?? null,
     youAreSeated: table.roster.some((seat) => seat.id === viewerId),
+    forfeits: table.roster.filter((seat) => seat.forfeit).map((seat) => seat.id),
   };
 }
 
@@ -387,7 +410,9 @@ function fail(error: string, status: number): { error: string; status: number } 
 export function matchAction(runId: string, viewerId: string, body: Record<string, unknown>) {
   const table = tables.get(runId);
   if (!table) return fail("no_match", 404);
-  if (!table.roster.some((seat) => seat.id === viewerId)) return fail("not_seated", 403);
+  const seat = table.roster.find((item) => item.id === viewerId);
+  if (!seat) return fail("not_seated", 403);
+  if (seat.forfeit) return fail("forfeited", 403);
   if (table.paused) return fail("paused", 409);
   if (table.state.phase !== "PLAYING") return fail("not_playing", 409);
   const action = String(body.action || "");
