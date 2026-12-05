@@ -1,171 +1,228 @@
+// JFLO-UNO table layout (UnoGame.tsx + UnoCard.tsx @ 660c80e3), talking to the hub instead of Socket.IO.
+
 import { api, connectLobby, context, escapeHtml, header, bindLogout } from "/platform/hub-ui.js";
+import { isMuted, playSound, setMuted, unlockSounds } from "/play/uno/assets/sounds.js";
 
-const COLORS = [
-  ["RED", "Red"],
-  ["YELLOW", "Yellow"],
-  ["GREEN", "Green"],
-  ["BLUE", "Blue"],
-];
+const COLORS = ["RED", "YELLOW", "GREEN", "BLUE"];
+const COLOR_HEX = { RED: "#f24f9a", YELLOW: "#f2c84b", GREEN: "#39d879", BLUE: "#55a9ff" };
+const REACTIONS = ["😂", "🔥", "😭", "💀", "👑", "❤️", "🖕"];
 
-function label(card) {
+function symbol(card, corner) {
   if (!card) return "";
-  if (card.value === "SKIP") return "Skip";
-  if (card.value === "REVERSE") return "Rev";
+  if (card.value === "SKIP") return "⊘";
+  if (card.value === "REVERSE") return "↗↙";
   if (card.value === "DRAW_TWO") return "+2";
-  if (card.value === "WILD") return "Wild";
+  if (card.value === "WILD") return corner ? "W" : "WILD";
   if (card.value === "WILD_DRAW_FOUR") return "+4";
   return card.value;
 }
 
+function cardEl(card, opts = {}) {
+  const w = opts.w || 64;
+  const h = opts.h || 92;
+  const face = document.createElement(opts.click ? "button" : "div");
+  face.type = opts.click ? "button" : undefined;
+  const wild = !card || card.color == null;
+  const kind = !card ? "jflo-card-back" : wild ? "jflo-card-wild" : `jflo-card-${card.color.toLowerCase()}`;
+  face.className = `jflo-card ${kind}${opts.playable ? " jflo-card-playable" : ""}${opts.dimmed ? " jflo-card-dimmed" : ""}`;
+  face.style.width = `${w}px`;
+  face.style.height = `${h}px`;
+  face.style.setProperty("--jflo-number-size", `${Math.round(w * 0.46)}px`);
+  face.style.setProperty("--jflo-wild-size", `${Math.round(w * 0.27)}px`);
+  face.style.setProperty("--jflo-corner-size", `${Math.max(8, Math.round(w * 0.2))}px`);
+  if (card?.chosenColor) face.style.setProperty("--jflo-card-accent", COLOR_HEX[card.chosenColor]);
+  if (!card) {
+    face.innerHTML = `<span class="jflo-card-back-inner"><span class="jflo-card-crown">♛</span><strong>JFLO</strong><small>MORE THAN GAMES</small></span>`;
+  } else {
+    face.innerHTML = `<div class="jflo-card-sheen"></div><div class="jflo-card-orbit"></div><span class="jflo-card-corner top">${escapeHtml(symbol(card, true))}</span><span class="jflo-card-corner bottom">${escapeHtml(symbol(card, true))}</span><div class="jflo-card-center">${wild ? '<span class="jflo-card-wild-dots"></span>' : ""}<strong>${escapeHtml(symbol(card, false))}</strong></div><span class="jflo-card-mini-logo">♛ JFLO</span>`;
+  }
+  if (opts.click) face.onclick = opts.click;
+  return face;
+}
+
 function playable(card, view) {
   if (!view || view.phase !== "PLAYING") return false;
-  if (view.pendingDraw > 0) {
-    return view.pendingDrawType === "DRAW_TWO" ? card.value === "DRAW_TWO" : card.value === "WILD_DRAW_FOUR";
-  }
   if (view.hasDrawnThisTurn && view.you?.drawnCardId && card.id !== view.you.drawnCardId) return false;
+  if (view.pendingDraw > 0) return view.pendingDrawType === "WILD_DRAW_FOUR" ? card.value === "WILD_DRAW_FOUR" : card.value === "DRAW_TWO";
   if (card.color == null) return true;
   if (card.color === view.currentColor) return true;
-  if (view.topCard && view.topCard.color && card.value === view.topCard.value) return true;
-  return false;
+  return Boolean(view.topCard && view.topCard.color && view.topCard.value === card.value);
 }
 
-function face(card, extra) {
-  const kind = card.color || "WILD";
-  return `<span class="card ${kind}${extra || ""}">
-    <span class="corner">${escapeHtml(label(card))}</span>
-    <strong>${escapeHtml(label(card))}</strong>
-    <span class="corner end">${escapeHtml(label(card))}</span>
-  </span>`;
-}
-
-function cardHtml(card, hot) {
-  const kind = card.color || "WILD";
-  return `<button type="button" class="card ${kind}${hot ? " hot" : " dim"}" data-card="${escapeHtml(card.id)}" data-wild="${card.color == null ? "1" : ""}" ${hot ? "" : "disabled"}>
-    <span class="corner">${escapeHtml(label(card))}</span>
-    <strong>${escapeHtml(label(card))}</strong>
-    <span class="corner end">${escapeHtml(label(card))}</span>
-  </button>`;
-}
-
-function sortHand(hand) {
-  const order = { RED: 0, YELLOW: 1, GREEN: 2, BLUE: 3 };
-  return [...hand].sort((a, b) => (order[a.color] ?? 4) - (order[b.color] ?? 4) || String(a.value).localeCompare(String(b.value)));
+function seatPos(index, total) {
+  if (total <= 1) return "bottom";
+  if (index === 0) return "bottom";
+  if (index === 1) return "top";
+  if (index === 2) return "left";
+  if (index === 3) return "right";
+  return index % 2 ? "top" : "bottom";
 }
 
 export async function mountTable(root) {
   const ctx = await context();
+  const spectator = location.pathname.includes("/watch/");
   const id = location.pathname.split("/").filter(Boolean).pop();
   const base = "/api/play/" + ctx.game.id;
-  const meRes = await api(base + "/me");
-  const me = await meRes.json();
-  if (!me || me.error) {
-    location.href = ctx.prefix;
-    return;
-  }
+  const me = await (await api(base + "/me")).json();
+  if (!me || me.error) { location.href = ctx.prefix; return; }
   const headerHost = document.getElementById("header");
   if (headerHost) {
     headerHost.innerHTML = header(me, "duck", ctx);
     bindLogout();
   }
+  window.addEventListener("pointerdown", () => unlockSounds(), { once: true });
   let view = null;
-  let sayUno = true;
+  let soundOn = !isMuted();
+  let unoArmed = false;
+  let picked = [];
   const notice = document.getElementById("notice");
 
   function paint() {
     if (!view || view.error) {
-      root.innerHTML = `<p class="error">${escapeHtml(view?.error || "This table is not here anymore.")}</p><p><a class="secondary" href="${ctx.prefix}">Back to UNO</a></p>`;
+      root.innerHTML = `<p class="error">${escapeHtml(view?.error || "This table is not here anymore.")}</p>`;
       return;
     }
     const mine = view.you;
     const turn = view.players[view.turnIndex];
-    const yourTurn = mine && turn && turn.userId === mine.userId && view.phase === "PLAYING";
+    const myTurn = Boolean(mine && turn && turn.userId === mine.userId && view.phase === "PLAYING");
     const left = view.turnEndsAt ? Math.max(0, Math.ceil((view.turnEndsAt - Date.now()) / 1000)) : null;
-    const opponents = view.players
-      .map((player) => {
-        const count = Math.min(player.handCount, 10);
-        const backs = Array.from({ length: count }, () => "<i></i>").join("");
-        const catchable = view.phase === "PLAYING" && mine && player.userId !== mine.userId && player.handCount === 1 && !player.saidUno;
-        return `<article class="seat${turn && turn.userId === player.userId ? " turn" : ""}">
-          <strong>${escapeHtml(player.username)}${player.userId === me.id ? " · you" : ""}</strong>
-          <small>${player.handCount} card${player.handCount === 1 ? "" : "s"}${player.saidUno ? " · UNO" : ""}</small>
-          <div class="mini" aria-hidden="true">${backs}</div>
-          ${catchable ? `<button type="button" class="secondary" data-catch="${escapeHtml(player.userId)}">Catch</button>` : ""}
-        </article>`;
-      })
-      .join("");
-    const top = view.topCard ? face(view.topCard) : `<div class="card-back">UNO</div>`;
-    const hand = mine ? sortHand(mine.hand).map((card) => cardHtml(card, yourTurn && playable(card, view))).join("") : `<p class="hint">You are watching this table.</p>`;
-    const pending = view.pendingDraw > 0 ? `<p class="banner">Draw ${view.pendingDraw} or stack another ${view.pendingDrawType === "DRAW_TWO" ? "+2" : "+4"}.</p>` : "";
-    const finished = view.phase === "FINISHED";
-    const places = (view.placed || []).map((row) => `<li>${row.place}. ${escapeHtml(row.username)}</li>`).join("");
-    root.innerHTML = `
-      <div class="status-line">
-        <div><div class="kicker"><i></i> ${escapeHtml(view.title || "JFLO UNO")}</div><strong>${finished ? "Game over" : yourTurn ? "Your turn" : turn ? escapeHtml(turn.username) + "'s turn" : "Waiting"}</strong></div>
-        <div class="clock">${view.phase === "PLAYING" && left != null ? left + "s" : view.direction === -1 ? "Counterclockwise" : "Clockwise"}</div>
-      </div>
-      ${pending}
-      <section class="felt">
-        <div class="opp-row">${opponents}</div>
-        <div class="pile-row">
-          <div class="pile"><button type="button" class="card-back" id="drawPile" ${yourTurn ? "" : "disabled"}>UNO</button><p>${view.drawPileCount} left</p></div>
-          <div class="pile">${top}<p>${escapeHtml(view.currentColor || "")} to match</p></div>
-        </div>
-      </section>
-      <div class="hand" id="hand">${hand}</div>
-      <div class="actions">
-        <button type="button" class="primary" id="drawBtn" ${yourTurn && !view.hasDrawnThisTurn ? "" : "disabled"}>Draw</button>
-        <button type="button" class="secondary" id="passBtn" ${yourTurn && view.hasDrawnThisTurn ? "" : "disabled"}>Keep</button>
-        <label class="hint"><input type="checkbox" id="sayUno" ${sayUno ? "checked" : ""}> Say UNO when this leaves me one card</label>
-      </div>
-      <div class="log">${(view.log || []).slice().reverse().map((line) => `<p>${escapeHtml(line.message)}</p>`).join("")}</div>
-      <div class="overlay" id="winner" ${finished ? "" : "hidden"}>
-        <div class="panel">
-          <div class="kicker">Table closed</div>
-          <h2>Winner</h2>
-          <p class="winner-name">${escapeHtml(view.winnerName || "Nobody")}</p>
-          <ol>${places}</ol>
-          <p><a class="primary" href="${ctx.prefix}">Back to UNO</a></p>
-        </div>
-      </div>
-      <div class="overlay" id="colorPick" hidden>
-        <div class="panel">
-          <h2>Pick a color</h2>
-          <div class="colors">${COLORS.map(([id, name]) => `<button type="button" class="card ${id}" data-color="${id}"><strong>${name}</strong></button>`).join("")}</div>
-          <p><button type="button" class="secondary" id="cancelColor">Cancel</button></p>
-        </div>
+    const shell = document.createElement("main");
+    shell.className = `jflo-table-page jflo-game-shell${spectator || !mine ? " jflo-spectator-mode" : ""}`;
+    const seats = view.players.map((player, index) => {
+      const pos = seatPos(index, view.players.length);
+      const active = turn && turn.userId === player.userId && view.phase === "PLAYING";
+      const you = player.userId === me.id;
+      const catchable = player.handCount === 1 && !player.saidUno && !you && view.phase === "PLAYING" && mine;
+      return `<div class="jflo-seat jflo-seat-${pos}${active ? " is-active" : ""}${you ? " is-you" : ""}" data-seat="${escapeHtml(player.userId)}">
+        <div class="jflo-seat-face-wrap"><div class="jflo-seat-face">${escapeHtml((player.username || "?").slice(0, 1))}</div><span class="jflo-hand-badge${player.handCount === 1 ? " is-uno" : ""}">${player.handCount === 1 ? "UNO" : player.handCount}</span></div>
+        <div><div class="jflo-seat-name">${you ? "You" : escapeHtml(player.username)}</div>${active ? `<div class="jflo-seat-status">${you ? "YOUR TURN" : "TURN"}</div>` : ""}</div>
+        ${catchable ? `<button type="button" class="jflo-catch" data-catch="${escapeHtml(player.userId)}">Catch UNO</button>` : ""}
       </div>`;
-    const box = document.getElementById("sayUno");
-    if (box) box.onchange = () => { sayUno = box.checked; };
-    document.getElementById("drawBtn").onclick = () => act({ action: "draw" });
-    document.getElementById("passBtn").onclick = () => act({ action: "pass" });
-    document.getElementById("drawPile").onclick = () => { if (yourTurn) act({ action: "draw" }); };
-    root.querySelectorAll("[data-card]").forEach((button) => {
-      button.onclick = () => {
-        if (!yourTurn || button.disabled) return;
-        const payload = { action: "play", cardId: button.dataset.card, declareUno: sayUno };
-        if (button.dataset.wild === "1") {
-          document.getElementById("colorPick").hidden = false;
-          document.querySelectorAll("[data-color]").forEach((color) => {
-            color.onclick = () => {
-              document.getElementById("colorPick").hidden = true;
-              act({ ...payload, color: color.dataset.color });
-            };
-          });
-          document.getElementById("cancelColor").onclick = () => { document.getElementById("colorPick").hidden = true; };
-          return;
-        }
-        act(payload);
-      };
-    });
-    root.querySelectorAll("[data-catch]").forEach((button) => {
-      button.onclick = () => act({ action: "catch", targetId: button.dataset.catch });
-    });
+    }).join("");
+    const hand = mine ? mine.hand : [];
+    shell.innerHTML = `
+      <section class="jflo-game-main">
+        <div class="jflo-game-topbar jflo-table-topbar">
+          <div>
+            <div class="jflo-game-title">UNO <span>•</span> Table #${escapeHtml(String(id).slice(0, 6))}</div>
+            <div class="jflo-game-subtitle">${view.phase === "FINISHED" ? "Game over" : myTurn ? "Your turn" : turn ? "Waiting on " + escapeHtml(turn.username) : "Waiting"}${spectator ? " · Spectator" : ""}</div>
+          </div>
+          <div class="jflo-live-status">
+            ${left != null && view.phase === "PLAYING" ? `<span class="jflo-timer${left <= 8 ? " danger" : ""}">${left}s</span>` : ""}
+            <button type="button" class="jflo-sound-toggle" id="soundBtn">${soundOn ? "🔊" : "🔇"}</button>
+            <span class="jflo-live"><i></i> Live</span>
+          </div>
+        </div>
+        <div class="jflo-table-wrap"><div class="jflo-table">
+          ${seats}
+          <div class="jflo-turn-indicator"><span class="jflo-turn-dot"></span><span>${myTurn ? "YOUR TURN" : turn ? escapeHtml(turn.username.toUpperCase()) + "'S TURN" : "WAITING"}</span></div>
+          <div class="jflo-direction-indicator">${view.direction === 1 ? "↻" : "↺"}</div>
+          <div class="jflo-center-piles">
+            <div class="jflo-pile draw-pile"><div id="drawStack"></div><span>${view.drawPileCount} left</span><small class="jflo-pile-label">DRAW</small></div>
+            <div class="jflo-pile discard-pile"><div class="jflo-discard-wrap" id="discard"></div><span class="jflo-current-color"><i style="background:${COLOR_HEX[view.currentColor]}"></i> ${escapeHtml((view.currentColor || "").toLowerCase())}</span><small class="jflo-pile-label">DISCARD</small></div>
+          </div>
+          <div class="jflo-color-indicator"><i style="background:${COLOR_HEX[view.currentColor]}"></i> CURRENT COLOR <b>${escapeHtml(view.currentColor || "")}</b></div>
+        </div></div>
+        <div id="handBox"></div>
+        <div class="jflo-spectator-bar"><div><span class="jflo-watch-eye">👁</span><strong>${spectator || !mine ? "WATCHING" : "LIVE AUDIENCE"}</strong><small>${spectator ? "Spectator mode" : "Live audience"}</small></div><div class="jflo-spectator-reactions" id="reacts"></div></div>
+      </section>
+      <aside class="jflo-sidebar">
+        <div class="jflo-panel"><div class="jflo-panel-head"><strong>Players</strong><span>${view.players.length}</span></div>
+          <div class="jflo-player-list">${view.players.map((p) => `<div class="jflo-player-row${p.userId === me.id ? " you" : ""}"><div class="jflo-seat-face">${escapeHtml((p.username || "?").slice(0, 1))}</div><strong>${escapeHtml(p.username)}</strong><small>${p.handCount} cards</small></div>`).join("")}</div>
+        </div>
+        <div class="jflo-panel"><div class="jflo-panel-head"><strong>Table chat</strong></div><div class="jflo-log" id="chatLog"></div><form id="chatForm"><input id="chatInput" maxlength="240" placeholder="${spectator ? "Chat with the table…" : "Message the table…"}"><button class="jflo-btn" type="submit">Send</button></form></div>
+        <div class="jflo-panel"><div class="jflo-panel-head"><strong>Game log</strong><span class="jflo-panel-live"><i></i> Live</span></div><div class="jflo-log">${(view.log || []).slice().reverse().map((line) => `<div class="jflo-log-row"><i class="jflo-log-dot"></i>${escapeHtml(line.message)}</div>`).join("") || "<div class=\"jflo-log-empty\">Nothing yet.</div>"}</div></div>
+        ${view.phase === "FINISHED" ? `<div class="jflo-quote-panel"><strong>${escapeHtml(view.winnerName || "Game over")}</strong><span>MORE THAN GAMES</span></div>` : `<div class="jflo-quote-panel"><strong>More Than Games.</strong><span>TRADE · PLAY · WIN · REPEAT</span></div>`}
+      </aside>
+      <div id="colorPick" class="jflo-waiting-overlay" style="display:none"><strong>Choose a color</strong><div id="colorBtns"></div></div>`;
+    root.replaceChildren(shell);
+    const draw = document.getElementById("drawStack");
+    draw.append(cardEl(null, { w: 84, h: 122, click: myTurn && !view.hasDrawnThisTurn ? () => act({ action: "draw" }) : null, playable: myTurn && !view.hasDrawnThisTurn }));
+    const discard = document.getElementById("discard");
+    discard.append(cardEl(view.topCard, { w: 84, h: 122 }));
+    const handBox = document.getElementById("handBox");
+    if (mine) {
+      const box = document.createElement("div");
+      box.className = "jflo-handbox";
+      const row = document.createElement("div");
+      row.className = "jflo-hand";
+      for (const card of hand) {
+        const hot = myTurn && playable(card, view);
+        const slot = document.createElement("span");
+        slot.className = "jflo-hand-slot";
+        slot.append(cardEl(card, { playable: hot, dimmed: myTurn && !hot, click: () => {
+          if (!hot) return;
+          if (card.color == null) openColors(card.id);
+          else act({ action: "play", cardId: card.id, declareUno: unoArmed || hand.length === 2 });
+        } }));
+        row.append(slot);
+      }
+      const controls = document.createElement("div");
+      controls.className = "jflo-controls";
+      controls.innerHTML = `<button class="jflo-btn primary" id="drawBtn" ${myTurn && !view.hasDrawnThisTurn ? "" : "disabled"}>${view.pendingDraw ? "Draw " + view.pendingDraw : "Draw"}</button><button class="jflo-btn" id="passBtn" ${myTurn && view.hasDrawnThisTurn ? "" : "disabled"}>Keep Card &amp; End Turn</button><button class="jflo-btn uno" id="unoBtn" type="button">${unoArmed ? "UNO Armed ✓" : "Arm UNO"}</button>`;
+      box.append(row, controls);
+      handBox.append(box);
+      document.getElementById("drawBtn").onclick = () => act({ action: "draw" });
+      document.getElementById("passBtn").onclick = () => act({ action: "pass" });
+      document.getElementById("unoBtn").onclick = () => { unoArmed = !unoArmed; if (hand.length === 1) act({ action: "uno" }); else paint(); };
+    } else {
+      handBox.innerHTML = `<div class="jflo-watching"><strong>👁 WATCHING</strong><span>You're watching this table live. Hands stay on the server.</span></div>`;
+    }
+    const reacts = document.getElementById("reacts");
+    for (const emoji of REACTIONS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = emoji;
+      button.onclick = async () => { await api(`${base}/tables/${id}/react`, { method: "POST", body: JSON.stringify({ emoji }) }); playSound("play"); };
+      reacts.append(button);
+    }
+    document.getElementById("soundBtn").onclick = () => { soundOn = !soundOn; setMuted(!soundOn); if (soundOn) { unlockSounds(); playSound("play"); } paint(); };
+    shell.querySelectorAll("[data-catch]").forEach((button) => { button.onclick = () => act({ action: "catch", targetId: button.dataset.catch }); });
+    const form = document.getElementById("chatForm");
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const input = document.getElementById("chatInput");
+      if (!input.value.trim()) return;
+      await api(`${base}/tables/${id}/chat`, { method: "POST", body: JSON.stringify({ text: input.value }) });
+      input.value = "";
+      loadChat();
+    };
+    loadChat();
+  }
+
+  function openColors(cardId) {
+    const layer = document.getElementById("colorPick");
+    const box = document.getElementById("colorBtns");
+    box.innerHTML = "";
+    for (const color of COLORS) {
+      const button = document.createElement("button");
+      button.className = "jflo-btn";
+      button.textContent = color;
+      button.style.background = COLOR_HEX[color];
+      button.onclick = () => { layer.style.display = "none"; act({ action: "play", cardId, color, declareUno: unoArmed }); };
+      box.append(button);
+    }
+    layer.style.display = "grid";
+  }
+
+  async function loadChat() {
+    const res = await api(`${base}/tables/${id}/chat`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const log = document.getElementById("chatLog");
+    if (!log) return;
+    log.innerHTML = (data.messages || []).map((row) => `<div class="jflo-log-row"><b>${escapeHtml(row.username)}</b> ${escapeHtml(row.body)}</div>`).join("") || `<div class="jflo-log-empty">Say something.</div>`;
   }
 
   async function load() {
     const res = await api(`${base}/match/${id}`);
-    view = await res.json();
+    const next = await res.json();
+    if (view && next.updatedAt === view.updatedAt && next.phase === view.phase) { view = next; return; }
+    const wasTurn = view?.you && view.players[view.turnIndex]?.userId === view.you.userId;
+    view = next;
     paint();
+    const myTurn = view.you && view.players[view.turnIndex]?.userId === view.you.userId;
+    if (myTurn && !wasTurn && view.phase === "PLAYING") playSound("yourTurn");
   }
 
   async function act(body) {
@@ -174,22 +231,18 @@ export async function mountTable(root) {
     if (!res.ok) {
       notice.hidden = false;
       notice.textContent = data.error || "That move was refused.";
+      playSound("error");
       return;
     }
     notice.hidden = true;
+    if (body.action === "play") playSound(body.color ? "wild" : "play");
+    if (body.action === "draw") playSound("draw");
+    if (body.action === "uno") playSound("uno");
     view = data;
     paint();
   }
 
   await load();
-  connectLobby(ctx.game.id, (event) => {
-    if (event.type === "uno" && event.runId === id) load();
-  });
-  setInterval(() => {
-    if (view?.phase === "PLAYING") {
-      const clock = root.querySelector(".clock");
-      if (clock && view.turnEndsAt) clock.textContent = Math.max(0, Math.ceil((view.turnEndsAt - Date.now()) / 1000)) + "s";
-    }
-  }, 250);
-  setInterval(() => { if (view?.phase === "PLAYING") load(); }, 2000);
+  connectLobby(ctx.game.id, (event) => { if (event.type === "uno" && event.runId === id) load(); });
+  setInterval(() => { if (view?.phase === "PLAYING") load(); }, 1500);
 }

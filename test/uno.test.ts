@@ -14,6 +14,7 @@ import {
   playCards,
 } from "../games/uno/logic/engine.ts";
 import { dealGame } from "../games/uno/match.ts";
+import { db } from "../src/server/db.ts";
 import type { Card, CardColor, ClientGameState } from "../games/uno/logic/types.ts";
 
 const fakeBot = { ready: () => false, status: async () => ({}), registerCommands: async () => {}, post: async () => {} } as unknown as Bot;
@@ -261,6 +262,9 @@ describe("UNO on the hub", () => {
     const started = await post(host, "/api/play/uno/lobby/start", {});
     expect(started.statusCode).toBe(200);
     const id = (started.json() as { id: string }).id;
+    const early = await post(host, `/api/play/uno/run/${id}/results`, { champion: "Maya", results: [] });
+    expect(early.statusCode).toBe(409);
+    expect((early.json() as { error: string }).error).toBe("not_finished");
     const tokens: Record<string, string> = { "1001": host, "1002": maya };
 
     let winner = "";
@@ -314,6 +318,156 @@ describe("UNO on the hub", () => {
     const liar = winner === "Host" ? "Maya" : "Host";
     const swapped = await post(host, `/api/play/uno/run/${id}/results`, { champion: liar, results: [] });
     expect(swapped.statusCode).toBe(409);
+  });
+});
+
+describe("UNO privacy, cleanup, and tournaments", () => {
+  let app: Awaited<ReturnType<typeof buildApp>>["app"];
+
+  beforeEach(async () => {
+    resetPlatform();
+    ({ app } = await buildApp(fakeBot, new ProcessManager()));
+  });
+  afterEach(async () => {
+    await app.close();
+  });
+
+  async function login(id: string, next = "/play/uno") {
+    const res = await app.inject({ method: "GET", url: `/auth/dev?id=${id}&next=${encodeURIComponent(next)}` });
+    return cookieJar(res).hub_sid ?? "";
+  }
+
+  async function csrf(token: string) {
+    const res = await app.inject({ method: "GET", url: "/api/play/csrf", cookies: { hub_sid: token } });
+    return (res.json() as { csrf: string }).csrf;
+  }
+
+  async function post(token: string, url: string, body: Record<string, unknown>) {
+    return app.inject({
+      method: "POST",
+      url,
+      cookies: { hub_sid: token },
+      headers: { "x-csrf-token": await csrf(token) },
+      payload: body,
+    });
+  }
+
+  function leaks(value: unknown, seed: number): boolean {
+    if (value === seed) return true;
+    if (typeof value === "string") return value.includes(`seed=${seed}`) || value.split(/\D+/).includes(String(seed));
+    if (Array.isArray(value)) return value.some((item) => leaks(item, seed));
+    if (value && typeof value === "object") {
+      return Object.entries(value as Record<string, unknown>).some(([key, item]) => key === "seed" || leaks(item, seed));
+    }
+    return false;
+  }
+
+  it("never sends the deal seed, hides private hands, and keeps the run link to members", async () => {
+    const host = await login("1001");
+    const maya = await login("1002");
+    const outsider = await login("1003", "/play");
+    const room = await post(host, "/api/play/uno/rooms", { kind: "private", seats: 2, fillBots: false });
+    const code = (room.json() as { room: { code: string } }).room.code;
+    await post(maya, "/api/play/uno/rooms/join", { code });
+    const started = await post(host, `/api/play/uno/rooms/${code}/start`, {});
+    const match = started.json() as { id: string; seed?: number };
+    expect(match.seed).toBeUndefined();
+    const seed = (db.prepare(`SELECT seed FROM play_events WHERE id = ?`).get(match.id) as { seed: number }).seed;
+    expect(leaks(match, seed)).toBe(false);
+
+    const urls = [
+      `/api/play/uno/run/${match.id}`,
+      `/api/play/uno/match/${match.id}`,
+      "/api/play/uno/lobby",
+      "/api/play/uno/hub",
+      "/api/play/uno/admin/history",
+      "/api/play/uno/admin/history.csv",
+    ];
+    for (const url of urls) {
+      const res = await app.inject({ method: "GET", url, cookies: { hub_sid: host } });
+      const body = res.headers["content-type"]?.includes("json") ? res.json() : res.body;
+      expect(leaks(body, seed), url).toBe(false);
+    }
+
+    const hostView = await app.inject({ method: "GET", url: `/api/play/uno/match/${match.id}`, cookies: { hub_sid: host } });
+    const mayaView = await app.inject({ method: "GET", url: `/api/play/uno/match/${match.id}`, cookies: { hub_sid: maya } });
+    const watching = await app.inject({ method: "GET", url: `/api/play/uno/match/${match.id}`, cookies: { hub_sid: outsider } });
+    const asHost = hostView.json() as ClientGameState;
+    const asMaya = mayaView.json() as ClientGameState;
+    const outsiderBody = JSON.stringify(watching.json());
+    expect((watching.json() as ClientGameState).you).toBeNull();
+    expect(outsiderBody).not.toContain('"hand"');
+    for (const card of [...(asHost.you?.hand ?? []), ...(asMaya.you?.hand ?? [])]) expect(outsiderBody).not.toContain(card.id);
+
+    const hostHub = await app.inject({ method: "GET", url: "/api/play/hub", cookies: { hub_sid: host } });
+    const outHub = await app.inject({ method: "GET", url: "/api/play/hub", cookies: { hub_sid: outsider } });
+    const hostLive = (hostHub.json() as { live: { href: string }[] }).live.map((item) => item.href);
+    const outLive = (outHub.json() as { live: { href: string }[] }).live.map((item) => item.href);
+    expect(hostLive.some((href) => href.includes(`/run/${match.id}`))).toBe(true);
+    expect(outLive.some((href) => href.includes(`/run/${match.id}`) || href.includes(match.id))).toBe(false);
+  });
+
+  it("evicts a finished table and cancels an abandoned one without a winner", async () => {
+    const host = await login("1001");
+    const maya = await login("1002");
+    const room = await post(host, "/api/play/uno/rooms", { kind: "private", seats: 2, fillBots: false });
+    const code = (room.json() as { room: { code: string } }).room.code;
+    await post(maya, "/api/play/uno/rooms/join", { code });
+    const started = await post(host, `/api/play/uno/rooms/${code}/start`, {});
+    const id = (started.json() as { id: string }).id;
+    await post(host, "/api/play/uno/dev/limits", { finishedGraceMs: 0, idleMs: 10 * 60_000 });
+    const played = await post(host, "/api/play/uno/dev/playout", { id });
+    expect((played.json() as { winnerId: string | null }).winnerId).toBeTruthy();
+    await post(host, "/api/play/uno/dev/sweep", {});
+    const gone = await app.inject({ method: "GET", url: `/api/play/uno/match/${id}`, cookies: { hub_sid: host } });
+    expect(gone.statusCode).toBe(404);
+    const finished = db.prepare(`SELECT status, champion FROM play_events WHERE id = ?`).get(id) as { status: string; champion: string | null };
+    expect(finished.status).toBe("finished");
+    expect(finished.champion).toBeTruthy();
+
+    const again = await post(host, "/api/play/uno/rooms", { kind: "private", seats: 2, fillBots: false });
+    const code2 = (again.json() as { room: { code: string } }).room.code;
+    await post(maya, "/api/play/uno/rooms/join", { code: code2 });
+    const second = await post(host, `/api/play/uno/rooms/${code2}/start`, {});
+    const idleId = (second.json() as { id: string }).id;
+    await post(host, "/api/play/uno/dev/limits", { idleMs: 0 });
+    await post(host, "/api/play/uno/dev/sweep", {});
+    const dropped = await app.inject({ method: "GET", url: `/api/play/uno/match/${idleId}`, cookies: { hub_sid: host } });
+    expect(dropped.statusCode).toBe(404);
+    const cancelled = db.prepare(`SELECT status, champion FROM play_events WHERE id = ?`).get(idleId) as { status: string; champion: string | null };
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.champion).toBeNull();
+  });
+
+  it("seats a tournament bracket and lets a spectator watch without hands", async () => {
+    const host = await login("1001");
+    const maya = await login("1002");
+    const outsider = await login("1003", "/play");
+    const created = await post(host, "/api/play/uno/tournaments", { name: "Friday Night", tableSize: 2, advance: 1, prize: "Pink crown" });
+    expect(created.statusCode).toBe(200);
+    const tid = (created.json() as { id: string }).id;
+    expect((await post(maya, `/api/play/uno/tournaments/${tid}/join`, {})).statusCode).toBe(200);
+    expect((await post(host, `/api/play/uno/tournaments/${tid}/join`, {})).statusCode).toBe(200);
+    const started = await post(host, `/api/play/uno/tournaments/${tid}/start`, {});
+    expect(started.statusCode).toBe(200);
+    const bracket = started.json() as { rounds: { tables: { runId: string; players: { name: string }[] }[] }[] };
+    const table = bracket.rounds[0]?.tables[0];
+    expect(table?.players.map((player) => player.name).sort()).toEqual(["Host", "Maya"]);
+    const page = await app.inject({ method: "GET", url: `/play/uno/bracket/${tid}`, cookies: { hub_sid: host } });
+    expect(page.body).toContain("Friday Night");
+    expect(page.body).toContain("Watch");
+    expect(page.body).toContain("Pink crown");
+    const watch = await app.inject({ method: "GET", url: `/play/uno/watch/${table?.runId}`, cookies: { hub_sid: outsider } });
+    expect(watch.body).toContain("jflo-uno.css");
+    expect(watch.body).toContain("mountTable");
+    const view = await app.inject({ method: "GET", url: `/api/play/uno/match/${table?.runId}`, cookies: { hub_sid: outsider } });
+    expect((view.json() as ClientGameState).you).toBeNull();
+    const seated = await app.inject({ method: "GET", url: `/api/play/uno/match/${table?.runId}`, cookies: { hub_sid: host } });
+    for (const card of (seated.json() as ClientGameState).you?.hand ?? []) expect(JSON.stringify(view.json())).not.toContain(card.id);
+    const chat = await post(outsider, `/api/play/uno/tables/${table?.runId}/chat`, { text: "nice table" });
+    expect(chat.statusCode).toBe(200);
+    const prize = await post(host, `/api/play/uno/tournaments/${tid}/prize`, { status: "DELIVERED" });
+    expect((prize.json() as { prizeStatus: string }).prizeStatus).toBe("DELIVERED");
   });
 });
 

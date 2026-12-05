@@ -491,6 +491,11 @@ export function startRoom(gameId: string, host: PlayUser, code: string) {
   return { ...started, code: room.code, speed: room.speed, casual: true, runId: started.id };
 }
 
+/** A finished or abandoned deal should leave Live Now. The run id stays on the row. */
+export function endRoomRun(runId: string) {
+  db.prepare(`UPDATE play_rooms SET status = 'ended' WHERE run_id = ? AND status = 'running'`).run(runId);
+}
+
 export function describeRoom(gameId: string, code: string, viewerId: string) {
   const room = readRoom(code.trim().toUpperCase());
   if (!room || room.gameId !== gameId) return null;

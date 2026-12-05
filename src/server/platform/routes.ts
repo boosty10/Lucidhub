@@ -194,8 +194,25 @@ function presentRun(run: { players: { id: string; name: string }[]; startedAt?: 
   return { ...run, ...extra, serverNow: Date.now(), viewer: mine?.name ?? user.displayName, follow: mine ? mine.name : true };
 }
 
+function stripSeed(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripSeed);
+  if (!value || typeof value !== "object") return value;
+  const copy: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (key === "seed") continue;
+    copy[key] = stripSeed(item);
+  }
+  return copy;
+}
+
 export async function registerPlayRoutes(app: FastifyInstance) {
   await loadModules();
+  app.addHook("preSerialization", async (req, _reply, payload) => {
+    if (!payload || typeof payload !== "object") return payload;
+    const gameId = (req.url.split("?")[0] ?? "").match(/^\/api\/play\/([^/]+)/)?.[1];
+    if (!gameId || !getModule(gameId)?.manifest.concealSeed) return payload;
+    return stripSeed(payload);
+  });
   if (!logoutHooked) {
     logoutHooked = true;
     onSessionEnd((discordId) => leaveAll(discordId));
@@ -557,7 +574,8 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     if (!game || !player || !requireCap(player.user.discordId, "history", reply)) return;
     const lines = ["id,title,seed,startedAt,finishedAt,champion,entrants"];
     for (const row of listHistory(game.manifest.id, 100)) {
-      lines.push([row.id, JSON.stringify(row.title ?? ""), row.seed ?? "", row.startedAt, row.finishedAt ?? "", JSON.stringify(row.champion ?? ""), row.names.length].join(","));
+      const seed = game.manifest.concealSeed ? "" : (row.seed ?? "");
+      lines.push([row.id, JSON.stringify(row.title ?? ""), seed, row.startedAt, row.finishedAt ?? "", JSON.stringify(row.champion ?? ""), row.names.length].join(","));
     }
     reply.header("Content-Type", "text/csv; charset=utf-8");
     reply.header("Content-Disposition", `attachment; filename="${game.manifest.id}-history.csv"`);
@@ -734,6 +752,8 @@ export async function registerPlayRoutes(app: FastifyInstance) {
   };
   app.get("/play", sendHub("lobby"));
   for (const page of hubPages) app.get(`/play/${page}`, sendHub(page));
+
+  for (const loaded of listModules()) loaded.game.extraRoutes?.(app);
 
   for (const loaded of listModules()) {
     for (const prefix of mounts(loaded.game)) {

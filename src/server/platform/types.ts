@@ -28,6 +28,11 @@ export interface GameManifest {
   path?: string;
   /** Room codes look like `<prefix>-XXXX`. Duck Race keeps DUCK. */
   roomPrefix?: string;
+  /**
+   * The seed is the deck order. Do not send it to browsers. Duck Race still shares its seed
+   * because every client replays the same race from it.
+   */
+  concealSeed?: boolean;
   homeLabel?: string;
   settings: SettingField[];
   features?: {
@@ -60,6 +65,10 @@ export interface RunContextBase {
 
 export interface RunContext extends RunContextBase {
   seed: number;
+  /** True for a private or practice room. Lobby tournaments leave this unset. */
+  casual?: boolean;
+  /** Set when the match belongs to a private or practice room. */
+  roomCode?: string | null;
 }
 
 export interface RunRecord {
@@ -115,6 +124,8 @@ export interface GameModule {
   confirmResults?(runId: string, champion: string): void | RunError;
   /** Drops in-memory match state. Tests call this between cases. */
   reset?(): void;
+  /** Extra HTTP routes for this game. Called once when the hub starts. */
+  extraRoutes?(app: import("fastify").FastifyInstance): void;
 }
 
 export interface PublicMember {

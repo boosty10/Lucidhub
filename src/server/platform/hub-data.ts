@@ -184,7 +184,7 @@ export function hubHome(user: PlayUser, opts: { q?: string; offset?: number; lim
         id: `${item.id}-room-${room.code}`,
         title: manifest.name,
         detail: yours ? `Your room · ${room.code}` : running ? "A room is in progress" : "A hosted room is open",
-        href: running ? `${item.path}/run/${room.run_id}` : item.path,
+        href: running && yours ? `${item.path}/run/${room.run_id}` : item.path,
       });
     }
   }

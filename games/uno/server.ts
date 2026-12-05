@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import type { GameModule, RunContext, RunContextBase, RunError } from "../../src/server/platform/types.ts";
 import { confirmMatchResult, matchAction, matchView, openMatch, resetMatches, type Seat } from "./match.ts";
+import { registerUnoRoutes, resetTournaments } from "./tournament.ts";
 
 function turnLimit(settings: RunContextBase["settings"]) {
   const speed = String(settings.speed || "");
@@ -28,6 +29,7 @@ const uno: GameModule = {
     minPlayers: 2,
     maxPlayers: 10,
     roomPrefix: "UNO",
+    concealSeed: true,
     homeLabel: "Play",
     settings: [
       { key: "title", label: "Title", type: "text", default: "JFLO UNO", maxLength: 40 },
@@ -52,7 +54,15 @@ const uno: GameModule = {
     const id = randomBytes(6).toString("hex");
     const roster: Seat[] = ctx.players.map((player) => ({ id: player.id, name: player.raceName, bot: Boolean(player.bot) }));
     const title = String(ctx.settings.title || "JFLO UNO");
-    openMatch({ id, seed: ctx.seed, title, roster, turnTimeoutMs: turnLimit(ctx.settings) * 1000 });
+    openMatch({
+      id,
+      seed: ctx.seed,
+      title,
+      roster,
+      turnTimeoutMs: turnLimit(ctx.settings) * 1000,
+      restricted: Boolean(ctx.roomCode),
+      advanceCount: Math.max(1, Math.min(3, Number(ctx.settings.advance) || 1)),
+    });
     return {
       id,
       seed: ctx.seed,
@@ -66,7 +76,11 @@ const uno: GameModule = {
   matchView,
   matchAction,
   confirmResults: confirmMatchResult,
-  reset: resetMatches,
+  reset() {
+    resetMatches();
+    resetTournaments();
+  },
+  extraRoutes: registerUnoRoutes,
 };
 
 export default uno;

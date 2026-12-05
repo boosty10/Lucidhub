@@ -1,7 +1,10 @@
-// Server-side tables. The rules live in logic/; this file deals a seeded game, hides
-// other players' hands, and writes the winner through the hub's existing results path.
+// Server-side tables. The rules live in logic/. The deal seed stays here: sending it
+// would let any client rebuild every hand. Finished tables are dropped after a short
+// grace period. A table nobody is playing is cancelled, not scored as a win.
 
-import { broadcast, recordResults } from "../../src/server/platform/lobby.ts";
+import { endRoomRun } from "../../src/server/platform/features.ts";
+import { broadcast, dropLiveRun, recordResults } from "../../src/server/platform/lobby.ts";
+import { cancelPlayEvent } from "../../src/server/platform/store.ts";
 import type { RunError } from "../../src/server/platform/types.ts";
 import {
   callUno,
@@ -14,10 +17,14 @@ import {
   playCard,
   playCards,
 } from "./logic/engine.ts";
-import { isWild, turnTimeoutOf, type Card, type CardColor, type GameState, type PlayerState } from "./logic/types.ts";
+import { isWild, turnTimeoutOf, type Card, type CardColor, type ClientGameState, type GameState, type PlayerState } from "./logic/types.ts";
 
 const GAME_ID = "uno";
 const COLORS = new Set<CardColor>(["RED", "YELLOW", "GREEN", "BLUE"]);
+
+const DEFAULT_LIMITS = { finishedGraceMs: 60_000, idleMs: 10 * 60_000 };
+
+export const matchLimits = { ...DEFAULT_LIMITS };
 
 export interface Seat {
   id: string;
@@ -30,13 +37,20 @@ interface Table {
   seed: number;
   title: string;
   roster: Seat[];
+  /** Private and practice rooms. Outsiders only see the public table. */
+  restricted: boolean;
+  paused?: boolean;
   state: GameState;
   recorded: boolean;
+  abandoned: boolean;
   botNotBefore: number;
+  lastHumanAt: number;
+  evictAt?: number;
 }
 
 const tables = new Map<string, Table>();
 const timers = new Map<string, NodeJS.Timeout>();
+const evictTimers = new Map<string, NodeJS.Timeout>();
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -49,47 +63,106 @@ function mulberry32(seed: number) {
   };
 }
 
-/** Deals with the hub seed so the opening hands follow that number. Later draws use Math.random. */
+/** Deals with the hub seed. The seed is not returned to clients. Later draws use Math.random. */
 export function dealGame(
   tableId: string,
   players: { userId: string; username: string }[],
   seed: number,
   turnTimeoutMs: number,
+  advanceCount = 1,
 ): GameState {
   const random = Math.random;
   Math.random = mulberry32(seed);
   try {
-    return createGame(tableId, players, { turnTimeoutMs, advanceCount: 1 });
+    return createGame(tableId, players, { turnTimeoutMs, advanceCount });
   } finally {
     Math.random = random;
   }
 }
 
-export function openMatch(input: { id: string; seed: number; title: string; roster: Seat[]; turnTimeoutMs: number }) {
+type FinishHook = (runId: string, winnerId: string, advancers: string[]) => void;
+let finishHook: FinishHook = () => {};
+export function onMatchFinished(fn: FinishHook) {
+  finishHook = fn;
+}
+
+export function setTablePaused(runId: string, paused: boolean) {
+  const table = tables.get(runId);
+  if (table) table.paused = paused;
+}
+
+export function playOutMatch(runId: string) {
+  const table = tables.get(runId);
+  if (!table) return null;
+  let guard = 0;
+  while (table.state.phase === "PLAYING" && guard++ < 2000) {
+    const phase = table.state.phase;
+    const turn = table.state.turnIndex;
+    const logs = table.state.log.length;
+    actBot(table.state);
+    if (table.state.phase === phase && table.state.turnIndex === turn && table.state.log.length === logs) break;
+  }
+  if (table.state.phase === "FINISHED") settle(table);
+  return table.state.winnerUserId;
+}
+
+export function openMatch(input: {
+  id: string;
+  seed: number;
+  title: string;
+  roster: Seat[];
+  turnTimeoutMs: number;
+  restricted: boolean;
+  advanceCount?: number;
+}) {
   const state = dealGame(
     input.id,
     input.roster.map((seat) => ({ userId: seat.id, username: seat.name })),
     input.seed,
     input.turnTimeoutMs,
+    input.advanceCount ?? 1,
   );
   const table: Table = {
     id: input.id,
     seed: input.seed,
     title: input.title,
     roster: input.roster,
+    restricted: input.restricted,
     state,
     recorded: false,
+    abandoned: false,
     botNotBefore: Date.now() + 700,
+    lastHumanAt: Date.now(),
   };
   tables.set(input.id, table);
   arm(input.id);
   return table;
 }
 
+export function setMatchLimits(patch: Partial<typeof matchLimits>) {
+  Object.assign(matchLimits, patch);
+}
+
+export function matchTimerCount() {
+  return timers.size;
+}
+
 export function resetMatches() {
   for (const timer of timers.values()) clearInterval(timer);
+  for (const timer of evictTimers.values()) clearTimeout(timer);
   timers.clear();
+  evictTimers.clear();
   tables.clear();
+  matchLimits.finishedGraceMs = DEFAULT_LIMITS.finishedGraceMs;
+  matchLimits.idleMs = DEFAULT_LIMITS.idleMs;
+}
+
+/** Drops finished tables whose grace period has elapsed, and cancels idle ones. */
+export function sweepMatches(at = Date.now()) {
+  for (const table of [...tables.values()]) {
+    if (table.state.phase === "PLAYING" && at - table.lastHumanAt >= matchLimits.idleMs) abandon(table);
+    else if (table.evictAt != null && at >= table.evictAt) dropTable(table.id);
+  }
 }
 
 function arm(id: string) {
@@ -103,6 +176,23 @@ function stop(id: string) {
   const timer = timers.get(id);
   if (timer) clearInterval(timer);
   timers.delete(id);
+}
+
+function dropTable(id: string) {
+  const timer = evictTimers.get(id);
+  if (timer) clearTimeout(timer);
+  evictTimers.delete(id);
+  stop(id);
+  tables.delete(id);
+}
+
+function scheduleEvict(id: string) {
+  const table = tables.get(id);
+  if (!table || evictTimers.has(id)) return;
+  table.evictAt = Date.now() + matchLimits.finishedGraceMs;
+  const timer = setTimeout(() => dropTable(id), Math.max(0, table.evictAt - Date.now()));
+  timer.unref();
+  evictTimers.set(id, timer);
 }
 
 function current(state: GameState): PlayerState | undefined {
@@ -119,14 +209,36 @@ function publish(table: Table) {
 }
 
 function settle(table: Table) {
-  if (table.recorded || table.state.phase !== "FINISHED" || !table.state.winnerUserId) return;
-  const winner = table.roster.find((seat) => seat.id === table.state.winnerUserId);
-  if (!winner) return;
-  table.recorded = true;
+  if (table.abandoned || table.state.phase !== "FINISHED" || !table.state.winnerUserId) return;
+  if (!table.recorded) {
+    const winner = table.roster.find((seat) => seat.id === table.state.winnerUserId);
+    if (!winner) return;
+    table.recorded = true;
+    const results = (table.state.placed ?? []).map((seat) => ({ id: seat.userId, name: seat.username, place: seat.place }));
+    const wrote = recordResults(GAME_ID, table.id, winner.name, results, { id: winner.id, name: winner.name, role: "player" });
+    if ("error" in wrote) {
+      table.recorded = false;
+      return;
+    }
+    endRoomRun(table.id);
+    finishHook(table.id, winner.id, table.state.advancers ?? [winner.id]);
+  }
   stop(table.id);
-  const results = (table.state.placed ?? []).map((seat) => ({ id: seat.userId, name: seat.username, place: seat.place }));
-  const wrote = recordResults(GAME_ID, table.id, winner.name, results, { id: winner.id, name: winner.name, role: "player" });
-  if ("error" in wrote) table.recorded = false;
+  scheduleEvict(table.id);
+}
+
+function abandon(table: Table) {
+  if (table.abandoned || table.recorded || table.state.phase === "FINISHED") return;
+  table.abandoned = true;
+  stop(table.id);
+  const pending = evictTimers.get(table.id);
+  if (pending) clearTimeout(pending);
+  evictTimers.delete(table.id);
+  cancelPlayEvent(table.id);
+  endRoomRun(table.id);
+  dropLiveRun(GAME_ID, table.id);
+  tables.delete(table.id);
+  broadcast(GAME_ID, "uno", { runId: table.id, abandoned: true });
 }
 
 function favoriteColor(player: PlayerState): CardColor {
@@ -181,8 +293,16 @@ function timeoutAct(state: GameState) {
 
 function tick(id: string) {
   const table = tables.get(id);
-  if (!table || table.state.phase !== "PLAYING") {
-    if (table) settle(table);
+  if (!table) {
+    stop(id);
+    return;
+  }
+  if (Date.now() - table.lastHumanAt >= matchLimits.idleMs && table.state.phase === "PLAYING") {
+    abandon(table);
+    return;
+  }
+  if (table.state.phase !== "PLAYING") {
+    settle(table);
     stop(id);
     return;
   }
@@ -199,18 +319,57 @@ function tick(id: string) {
   if (table.state.updatedAt !== before) publish(table);
 }
 
-export function matchView(runId: string, viewerId: string) {
-  const table = tables.get(runId);
-  if (!table) return null;
+function seatedView(table: Table, viewerId: string | null) {
   const view = getClientState(table.state, viewerId);
   const winner = table.roster.find((seat) => seat.id === table.state.winnerUserId);
   return {
     ...view,
     title: table.title,
-    seed: table.seed,
     winnerName: winner?.name ?? null,
     youAreSeated: table.roster.some((seat) => seat.id === viewerId),
   };
+}
+
+/** Counts, the discard, and whose turn it is. No hands and no deck order. */
+function publicView(table: Table) {
+  const view = getClientState(table.state, null);
+  const winner = table.roster.find((seat) => seat.id === table.state.winnerUserId);
+  const body: Omit<ClientGameState, "you" | "log" | "advancers" | "placed" | "arrived" | "waitingUntil" | "hasDrawnThisTurn"> & {
+    you: null;
+    winnerName: string | null;
+    youAreSeated: false;
+    title: string;
+  } = {
+    tableId: view.tableId,
+    phase: view.phase,
+    you: null,
+    players: view.players,
+    turnIndex: view.turnIndex,
+    direction: view.direction,
+    topCard: view.topCard,
+    currentColor: view.currentColor,
+    drawPileCount: view.drawPileCount,
+    pendingDraw: view.pendingDraw,
+    pendingDrawType: view.pendingDrawType,
+    turnEndsAt: view.turnEndsAt,
+    turnSeconds: view.turnSeconds,
+    winnerUserId: view.winnerUserId,
+    advanceCount: view.advanceCount,
+    updatedAt: view.updatedAt,
+    title: table.title,
+    winnerName: winner?.name ?? null,
+    youAreSeated: false,
+  };
+  return body;
+}
+
+export function matchView(runId: string, viewerId: string) {
+  const table = tables.get(runId);
+  if (!table) return null;
+  const seated = table.roster.some((seat) => seat.id === viewerId);
+  if (table.restricted && !seated) return publicView(table);
+  const view = seatedView(table, seated ? viewerId : null);
+  return { ...view, youAreSeated: seated };
 }
 
 export function confirmMatchResult(runId: string, champion: string): void | RunError {
@@ -229,6 +388,7 @@ export function matchAction(runId: string, viewerId: string, body: Record<string
   const table = tables.get(runId);
   if (!table) return fail("no_match", 404);
   if (!table.roster.some((seat) => seat.id === viewerId)) return fail("not_seated", 403);
+  if (table.paused) return fail("paused", 409);
   if (table.state.phase !== "PLAYING") return fail("not_playing", 409);
   const action = String(body.action || "");
   let result;
@@ -246,6 +406,7 @@ export function matchAction(runId: string, viewerId: string, body: Record<string
       : playCard(table.state, viewerId, ids[0]!, color, Boolean(body.declareUno));
   } else return fail("bad_action", 400);
   if (result.error) return fail(result.error, 400);
+  table.lastHumanAt = Date.now();
   publish(table);
   return matchView(runId, viewerId);
 }

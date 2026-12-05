@@ -158,7 +158,9 @@ export function lobbySnapshot(gameId: string) {
   const members = fieldMembers(gameId);
   const meta = metaOf(gameId);
   const run = runs.get(gameId) ?? null;
-  const summary = run ? { id: run.id, startedAt: run.startedAt, seed: run.seed, paused: !!run.paused } : null;
+  const summary = run
+    ? { id: run.id, startedAt: run.startedAt, ...(mod?.manifest.concealSeed ? {} : { seed: run.seed }), paused: !!run.paused }
+    : null;
   return {
     members,
     readyCount: members.filter((member) => member.ready).length,
@@ -320,6 +322,15 @@ export function currentRun(gameId: string): RunRecord | null {
   return runs.get(gameId) ?? null;
 }
 
+/** Drops a live run from memory after it is cancelled. The database row stays. */
+export function dropLiveRun(gameId: string, runId: string) {
+  if (runs.get(gameId)?.id === runId) {
+    runs.set(gameId, null);
+    bumpEvent(gameId);
+  }
+  runsById.delete(runId);
+}
+
 export function findRun(gameId: string, id: string): RunRecord | null {
   const live = runs.get(gameId);
   if (live?.id === id) return live;
@@ -343,7 +354,7 @@ export function startRoster(
     if (pre && isRunError(pre)) return pre;
   }
   const seed = mod.seed(base) >>> 0;
-  const created = mod.createRun({ ...base, seed });
+  const created = mod.createRun({ ...base, seed, casual: Boolean(opts.casual), roomCode: opts.roomCode ?? null });
   if (isRunError(created)) return created;
   runsById.set(created.id, created);
   if (!opts.casual) runs.set(gameId, created);
@@ -353,7 +364,8 @@ export function startRoster(
     { names: created.names, seed: created.seed, players: created.players, looks: created.looks ?? null, settings, roomCode: opts.roomCode ?? null },
     { casual: opts.casual, roomCode: opts.roomCode },
   );
-  writeAudit(actor, opts.casual ? "start_casual" : "start_race", `${players.length} players seed=${created.seed}`, gameId, !opts.casual);
+  const dealt = mod.manifest.concealSeed ? `${players.length} players` : `${players.length} players seed=${created.seed}`;
+  writeAudit(actor, opts.casual ? "start_casual" : "start_race", dealt, gameId, !opts.casual);
   if (opts.announce !== false && !opts.casual) {
     broadcast(gameId, "race", { race: { id: created.id } });
     broadcast(gameId, "run", { run: { id: created.id } });
@@ -396,7 +408,7 @@ export function controlRun(gameId: string, action: string, actor: AuditActor) {
 export function recordResults(gameId: string, runId: string, champion: string, results: unknown[], actor: AuditActor) {
   const row = eventRow(gameId, runId);
   if (!row) return { error: "no_race" as const, status: 404 as const };
-  if (row.status === "finished") return { error: "immutable" as const, status: 409 as const };
+  if (row.status !== "running") return { error: "immutable" as const, status: 409 as const };
   const run = findRun(gameId, runId);
   if (!run) return { error: "no_race" as const, status: 404 as const };
   const verdict = getModule(gameId)?.confirmResults?.(runId, champion);
