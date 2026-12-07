@@ -83,8 +83,8 @@ function eventItem(event: HubEventCard) {
   const label = event.status === "running" ? "Live" : "Registration open";
   return `<li class="event-row">
     <span class="event-mark">${ico("cal")}</span>
-    <span><strong>${esc(event.name)}</strong><span class="hint">${esc(event.gameName)} · ${esc(formatWhen(event.startTime))}</span></span>
-    <span class="pill">${label} · ${formatCount(event.entrants)}</span>
+    <span><strong>${esc(event.name)}</strong><span class="hint">${esc(event.gameName)} / ${esc(formatWhen(event.startTime))}</span></span>
+    <span class="pill">${label} / ${formatCount(event.entrants)}</span>
   </li>`;
 }
 
@@ -94,8 +94,8 @@ function registerLink(event: HubEventCard) {
   return "";
 }
 
-function stat(icon: string, label: string, value: number) {
-  return `<article class="stat"><span class="stat-ico">${ico(icon)}</span><span><b>${formatCount(value)}</b><small>${label}</small></span></article>`;
+function stat(_icon: string, label: string, value: number) {
+  return `<article class="stat"><span><b>${formatCount(value)}</b><small>${label}</small></span></article>`;
 }
 
 function empty(title: string, hint: string) {
@@ -106,7 +106,7 @@ function livePanel(data: HubHome) {
   const body = data.live.length
     ? `<ul class="stack">${data.live.map((item) => `<li><a href="${esc(item.href)}"><strong>${esc(item.title)}</strong><span>${esc(item.detail)}</span></a></li>`).join("")}</ul>`
     : `${empty("No active games right now.", "Waiting for the next JFLO host to open a game.")}${notifyButton(data, "Notify me when a game opens", "You're on the list")}`;
-  return `<section class="panel"><h2 class="panel-title"><i class="live-dot"></i> Live Now</h2>${body}</section>`;
+  return `<section class="panel"><h2 class="panel-title">${ico("gamepad")} Live Now</h2>${body}</section>`;
 }
 
 function upcomingPanel(data: HubHome) {
@@ -122,9 +122,8 @@ function gameGrid(games: HubGame[], action?: string) {
 function lobby(data: HubHome) {
   return `<section class="hero">
       <div class="hero-copy">
-        <p class="kicker">Welcome to the JFLO experience</p>
-        <h1>PLAY. COMPETE.<br><em>WIN TOGETHER.</em></h1>
-        <p>One community. Endless entertainment.<br>Your home for exclusive game nights and live events.</p>
+        <h1>PLAY. COMPETE.<br>WIN TOGETHER.</h1>
+        <p>Your home for exclusive game nights and live events.</p>
         <div class="hero-actions"><a class="btn solid" href="/play/games">${ico("gamepad")} Explore Games</a><a class="btn ghost" href="/play/events">${ico("cal")} Upcoming Events</a></div>
       </div>
       <div class="hero-art">
@@ -133,9 +132,7 @@ function lobby(data: HubHome) {
       </div>
     </section>
     <section class="stats">${stat("grid", "Games Available", data.stats.gamesAvailable)}${stat("bell", "Active Rooms", data.stats.activeRooms)}${stat("users", "Your Entries", data.stats.yourEntries)}${stat("trophy", "Tournaments", data.stats.tournaments)}</section>
-    <div class="duo">${livePanel(data)}${upcomingPanel(data)}</div>
-    <div class="section-head"><h2>${ico("gamepad")} Game Rooms</h2><a href="/play/games">View All Games</a></div>
-    ${gameGrid(data.games)}
+    <div class="lobby-grid"><section class="game-directory"><div class="section-head"><h2>Game Rooms</h2><a href="/play/games">View All Games</a></div>${gameGrid(data.games)}</section><aside class="lobby-activity">${livePanel(data)}${upcomingPanel(data)}</aside></div>
     <section class="announce">${crown()}<div><strong>Community announcements</strong><p>No announcements yet.</p></div></section>`;
 }
 
@@ -150,13 +147,13 @@ function gamesPage(data: HubHome, q: string) {
 
 function eventsPage(data: HubHome) {
   const feature = data.featured
-    ? `<div class="feature-copy"><p class="kicker">Next event</p><h2>${esc(data.featured.name)}</h2><p class="meta">${esc(formatWhen(data.featured.startTime))} · ${formatCount(data.featured.entrants)} registered</p><p>${esc(data.featured.gameName)}</p><div class="hero-actions">${registerLink(data.featured)}<a class="btn ghost" href="#ev-${esc(data.featured.id)}">View Details</a></div></div>`
-    : `<div class="feature-copy"><p class="kicker">Next event</p><h2>No event scheduled</h2><p>When a host puts a night on the calendar, it shows up here with a real registration link.</p><a class="btn solid" href="/play">Back to the lobby</a></div>`;
+    ? `<div class="feature-copy"><h2>${esc(data.featured.name)}</h2><p class="meta">${esc(formatWhen(data.featured.startTime))} / ${formatCount(data.featured.entrants)} registered</p><p>${esc(data.featured.gameName)}</p><div class="hero-actions">${registerLink(data.featured)}<a class="btn ghost" href="#ev-${esc(data.featured.id)}">View Details</a></div></div>`
+    : `<div class="feature-copy"><h2>No event scheduled</h2><p>When a host puts a night on the calendar, it shows up here with a real registration link.</p><a class="btn solid" href="/play">Back to the lobby</a></div>`;
   const side = data.upcoming.length
     ? `<ul class="stack">${data.upcoming.map(eventItem).join("")}</ul>`
     : empty("Nothing on the calendar.", "Upcoming events from connected games land here.");
   const details = data.featured
-    ? `<section class="panel detail" id="ev-${esc(data.featured.id)}"><h2>Event details</h2><p><strong>${esc(data.featured.name)}</strong></p><p class="hint">${esc(data.featured.gameName)} · ${esc(data.featured.status)} · ${esc(formatWhen(data.featured.startTime))}</p><p class="hint">${formatCount(data.featured.entrants)} registered${data.featured.maxPlayers ? ` · ${formatCount(data.featured.maxPlayers)} seats` : ""}.</p></section>`
+    ? `<section class="panel detail" id="ev-${esc(data.featured.id)}"><h2>Event details</h2><p><strong>${esc(data.featured.name)}</strong></p><p class="hint">${esc(data.featured.gameName)} / ${esc(data.featured.status)} / ${esc(formatWhen(data.featured.startTime))}</p><p class="hint">${formatCount(data.featured.entrants)} registered${data.featured.maxPlayers ? ` / ${formatCount(data.featured.maxPlayers)} seats` : ""}.</p></section>`
     : "";
   return `${heading("Live", "events", "Discover community game nights and hosted competitions.")}
     <div class="duo feature-row"><section class="feature">${feature}<div class="hero-art"><img src="/platform/art/hero.jpg" alt="" width="960" height="540"></div></section><aside class="panel"><h2 class="panel-title">${ico("cal")} Upcoming events</h2>${side}</aside></div>
@@ -172,7 +169,7 @@ function tournamentsPage(data: HubHome) {
     ? `<ul class="stack">${data.pastTournaments
         .map(
           (row) =>
-            `<li><a href="${esc(row.href)}"><strong>${esc(row.title)}</strong><span>${esc(row.game)} · ${esc(formatDay(row.at))}${row.champion ? ` · ${esc(row.champion)}` : ""}</span></a></li>`,
+            `<li><a href="${esc(row.href)}"><strong>${esc(row.title)}</strong><span>${esc(row.game)} / ${esc(formatDay(row.at))}${row.champion ? ` / ${esc(row.champion)}` : ""}</span></a></li>`,
         )
         .join("")}</ul>`
     : empty("No finished tournaments yet.", "Results land here after a hosted tournament race.");
@@ -184,7 +181,7 @@ function giveawaysPage(data: HubHome) {
     ? `<div class="gcards">${data.games.map((game) => gameCard(game, "No entry open", false)).join("")}</div>`
     : empty("No games to attach a giveaway to.", "Games show up here once the hub is hosting them.");
   return `${heading("Giveaway", "center", "Enter community giveaways, win prizes, and see upcoming hosted draws.")}
-    <section class="feature giveaway-feature"><div class="feature-copy"><p class="kicker">Featured giveaway</p><h2>No community draw is open</h2><p>When a host opens a draw, it will show up here. Nothing is live right now.</p></div><div class="hero-art"><img src="/platform/art/gift.jpg" alt="" width="960" height="540"></div></section>
+    <section class="feature giveaway-feature"><div class="feature-copy"><h2>No community draw is open</h2><p>When a host opens a draw, it will show up here. Nothing is live right now.</p></div><div class="hero-art"><img src="/platform/art/gift.jpg" alt="" width="960" height="540"></div></section>
     <div class="section-head"><h2>${ico("gamepad")} Giveaway games</h2></div>
     <p class="lede">No game has an open entry.</p>
     ${grid}`;
@@ -206,10 +203,10 @@ function leaderboardsPage(data: HubHome, q = "") {
     ? `<div id="boardRows">${rows}</div>${more}`
     : empty("No ranked players yet.", "Finish a tournament race to land on the board. Casual rooms stay off this list.");
   const you = data.board.you
-    ? `<p class="rank-big">#${formatCount(data.board.you.rank)}</p><p>${formatCount(data.board.you.points)} pts · ${formatCount(data.board.you.wins)} win${data.board.you.wins === 1 ? "" : "s"}</p>`
+    ? `<p class="rank-big">#${formatCount(data.board.you.rank)}</p><p>${formatCount(data.board.you.points)} pts / ${formatCount(data.board.you.wins)} win${data.board.you.wins === 1 ? "" : "s"}</p>`
     : `<p class="rank-big">Not yet ranked</p><p class="hint">Join a game to start earning points!</p><a class="btn solid" href="/play/games">${ico("gamepad")} Explore Games</a>`;
   return `<header class="fame">
-      <div><p class="crumb">Lobby / Leaderboards</p><h1>Hall of <em>fame</em></h1><p>Rankings, achievements and community champions.</p></div>
+      <div><p class="crumb">Lobby / Leaderboards</p><h1>Hall of fame</h1><p>Rankings, achievements and community champions.</p></div>
       <img src="/platform/art/trophy.jpg" alt="" width="280" height="280">
     </header>
     <div class="duo fame-grid">
@@ -230,7 +227,7 @@ function notificationsPage(data: HubHome) {
 
 function profilePage(data: HubHome) {
   const note = config.devFakeLogin ? "Preview account" : "Signed in with Discord";
-  const discord = discordLoginConfigured ? "" : " · Discord integration not connected";
+  const discord = discordLoginConfigured ? "" : " / Discord integration not connected";
   const achievements = data.profile.achievements.length
     ? `<ul class="stack">${data.profile.achievements.map((item) => `<li><strong>${esc(item.name)}</strong><span>${esc(item.detail)}</span></li>`).join("")}</ul>`
     : empty("No achievements yet.", "Play in events and tournaments to earn JFLO achievements.");
@@ -239,7 +236,7 @@ function profilePage(data: HubHome) {
         .map((row) => `<tr><td>${esc(formatDay(row.at))}</td><td>${esc(row.game)}</td><td>${esc(row.result)}</td></tr>`)
         .join("")}</tbody></table>`
     : empty("No game history yet.", "Join a game when a host opens a session.");
-  return `<header class="profile-head"><p class="kicker">JFLO community</p><h1>My <em>profile</em></h1><p>Your JFLO identity and gaming history.</p></header>
+  return `<header class="profile-head"><h1>My profile</h1><p>Your JFLO identity and gaming history.</p></header>
     <section class="panel profile-card">
       <div class="avatar-ring"><img src="${esc(data.me.avatar)}" alt="" width="96" height="96">${crown()}</div>
       <div class="profile-id"><h2 id="profileName">${esc(data.me.displayName)}</h2><p class="hint">${note}${discord}</p>
@@ -256,7 +253,7 @@ function partnersPage() {
 }
 
 function heading(lead: string, accent: string, sub: string) {
-  return `<header class="page-head"><h1>${lead} <em>${accent}</em></h1><p>${sub}</p></header>`;
+  return `<header class="page-head"><h1>${lead} ${accent}</h1><p>${sub}</p></header>`;
 }
 
 function navLink(href: string, id: string, label: string, icon: string, active: HubView, extra = "") {
@@ -332,15 +329,15 @@ const BODIES: Record<HubView, (data: HubHome, q: string) => string> = {
 
 export function renderHub(page: HubView, data: HubHome, q = "") {
   const body = shell(page, data, q, BODIES[page](data, q));
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>${TITLES[page]} — JFLO Games</title><link rel="stylesheet" href="/platform/hub.css"></head><body>${body}<script type="module" src="/platform/hub.js"></script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>${TITLES[page]} — JFLO Games</title><link rel="stylesheet" href="/platform/hub.css"></head><body data-hub-page="${page}">${body}<script type="module" src="/platform/hub.js"></script></body></html>`;
 }
 
 export function renderHubLogin(opts: { message: string; next: string; dev: boolean; discordOff: boolean; lede: string }) {
   const next = encodeURIComponent(opts.next);
   const dev = opts.dev
-    ? `<p class="dev-box">Local preview: <a href="/auth/dev?id=1001&amp;next=${next}">Host</a> · <a href="/auth/dev?id=1002&amp;next=${next}">Maya</a> · <a href="/auth/dev?id=1003&amp;next=${next}">Rico</a></p>`
+    ? `<p class="dev-box">Local preview: <a href="/auth/dev?id=1001&amp;next=${next}">Host</a> / <a href="/auth/dev?id=1002&amp;next=${next}">Maya</a> / <a href="/auth/dev?id=1003&amp;next=${next}">Rico</a></p>`
     : "";
   const discord = `<a id="discord" class="btn discord" href="/auth/discord?next=${next}"${opts.discordOff ? ` aria-disabled="true"` : ""}>${ico("discord")}<span>Sign in with Discord</span></a>`;
   const hint = opts.discordOff ? `<p class="hint">Discord login is not configured yet. A host can still use the local preview below.</p>` : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Sign in — JFLO Games</title><link rel="stylesheet" href="/platform/hub.css"></head><body class="login-body"><div class="login-glow"></div><header class="topbar">${wordmark()}</header><main class="login-main"><section class="login-card"><p class="kicker">JFLO Games</p><h1>Play. Compete. <em>Win together.</em></h1><p>${esc(opts.lede)}</p>${opts.message ? `<p class="error">${esc(opts.message)}</p>` : ""}${discord}${hint}${dev}</section></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Sign in — JFLO Games</title><link rel="stylesheet" href="/platform/hub.css"></head><body class="login-body"><header class="topbar">${wordmark()}</header><main class="login-main"><section class="login-card"><h1>Play. Compete.<br>Win together.</h1><p>${esc(opts.lede)}</p>${opts.message ? `<p class="error">${esc(opts.message)}</p>` : ""}${discord}${hint}${dev}</section><div class="login-art"><img src="/platform/art/hero.jpg" alt="" width="1280" height="720"></div></main></body></html>`;
 }

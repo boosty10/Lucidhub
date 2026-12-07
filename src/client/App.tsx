@@ -65,7 +65,7 @@ function Login({ error }: { error: string | null }) {
   return (
     <main className="center login-page">
       <div className="card login">
-        <div className="logo" aria-hidden="true" />
+        <div className="logo" aria-hidden="true"><BrandMark /></div>
         <h1>
           JFLO <b>GAMES</b>
         </h1>
@@ -81,14 +81,32 @@ function Login({ error }: { error: string | null }) {
 }
 
 const NAV: { page: Page | "ducks"; href: string; label: string; icon: string }[] = [
-  { page: "overview", href: "#/", label: "Overview", icon: "◎" },
-  { page: "events", href: "#/events", label: "Events", icon: "▦" },
-  { page: "prizes", href: "#/prizes", label: "Prizes", icon: "◆" },
-  { page: "awards", href: "#/awards", label: "Deliveries", icon: "✉" },
-  { page: "games", href: "#/games", label: "Games", icon: "♞" },
-  { page: "ducks", href: "/ducks", label: "Duck Race", icon: "🦆" },
-  { page: "settings", href: "#/settings", label: "Settings", icon: "⚙" },
+  { page: "overview", href: "#/", label: "Overview", icon: "overview" },
+  { page: "events", href: "#/events", label: "Events", icon: "events" },
+  { page: "prizes", href: "#/prizes", label: "Prizes", icon: "prizes" },
+  { page: "awards", href: "#/awards", label: "Deliveries", icon: "deliveries" },
+  { page: "games", href: "#/games", label: "Games", icon: "games" },
+  { page: "ducks", href: "/ducks", label: "Duck Race", icon: "ducks" },
+  { page: "settings", href: "#/settings", label: "Settings", icon: "settings" },
 ];
+
+function BrandMark() {
+  return <svg className="orb" viewBox="0 0 64 48" aria-hidden="true"><path d="M8 38 14 16l12 12L32 8l6 20 12-12 6 22H8z" /><rect x="10" y="38" width="44" height="6" rx="2" /></svg>;
+}
+
+function NavIcon({ name }: { name: string }) {
+  const paths: Record<string, string> = {
+    "home": "M4 11 12 4l8 7M6 10v9h12v-9",
+    "overview": "M4 5h16v14H4zM4 10h16M10 10v9",
+    "events": "M4 6h16v14H4zM8 3v5M16 3v5M4 11h16",
+    "prizes": "M4 9h16v11H4zM3 6h18v4H3zM12 6v14M12 6C7 6 6 2 9 2c2 0 3 4 3 4Zm0 0c5 0 6-4 3-4-2 0-3 4-3 4Z",
+    "deliveries": "M3 5h18v14H3zM3 6l9 7 9-7",
+    "games": "M3 8h18v10H3zM8 11v4M6 13h4M15 12h.1M17 14h.1",
+    "ducks": "M4 17c0-4 3-7 7-7h2V6a3 3 0 0 1 6 0v4l2 2h-5v3c0 4-3 6-7 6-3 0-5-2-5-4ZM17 6h.1",
+    "settings": "M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1 1-3ZM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z",
+  };
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name] ?? paths["overview"]} /></svg>;
+}
 
 function Shell({ admin, onLogout }: { admin: AdminInfo; onLogout: () => void }) {
   const route = useRoute();
@@ -104,19 +122,19 @@ function Shell({ admin, onLogout }: { admin: AdminInfo; onLogout: () => void }) 
     <div className="shell">
       <aside className="sidebar">
         <a className="brand" href="#/">
-          <span className="orb" aria-hidden="true" />
-          <span>
-            JFLO <b>GAMES</b>
+          <BrandMark />
+          <span className="wordmark">
+            <span className="wm-name">JFLO</span><span className="wm-sub">GAMES</span>
           </span>
         </a>
         <nav>
           <a href="/play">
-            <span className="icon">⌂</span>
+            <span className="icon"><NavIcon name="home" /></span>
             <span>Player hub</span>
           </a>
           {NAV.map((n) => (
-            <a key={n.page} href={n.href} className={active === n.page ? "active" : ""}>
-              <span className="icon">{n.icon}</span>
+            <a key={n.page} href={n.href} className={active === n.page ? "active" : ""} aria-current={active === n.page ? "page" : undefined}>
+              <span className="icon"><NavIcon name={n.icon} /></span>
               <span>{n.label}</span>
             </a>
           ))}

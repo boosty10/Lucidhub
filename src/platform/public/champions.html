@@ -10,7 +10,7 @@
   <div class="watermark">DUCK</div>
   <header class="top" id="header"></header>
   <div class="shell">
-    <h1>Hall of <span style="color:#ffd34d">Champions</span></h1>
+    <h1>Hall of <span>Champions</span></h1>
     <div class="tiles" id="stats"></div>
     <section class="panel champ-banner" id="latest" hidden></section>
     <div class="play-cards" id="grid"></div>
@@ -27,9 +27,9 @@
     const latest = document.getElementById("latest");
     if (data.champion) {
       latest.hidden = false;
-      latest.innerHTML = `<div class="crown">♛</div><div><div class="kicker">Latest champion</div><h2 style="margin:0;font-size:36px">${escapeHtml(data.champion.name)}</h2><a href="${ctx.prefix}/race/${data.champion.eventId}">View winner →</a></div>`;
+      latest.innerHTML = `<div class="crown">♛</div><div><h2>${escapeHtml(data.champion.name)}</h2><p class="hint">Latest champion</p><a href="${ctx.prefix}/race/${data.champion.eventId}">View winner →</a></div>`;
     }
-    document.getElementById("grid").innerHTML = (data.archive || []).filter((row) => row.champion).map((row, i) => `<article class="panel play-card"><div class="kicker">#${i + 1}</div><h2>${escapeHtml(row.champion)}</h2><p class="hint">${escapeHtml(row.title || "Duck Race")}</p><p class="hint">${row.registered} ducks · ${row.finishedAt ? new Date(row.finishedAt).toLocaleDateString() : ""}</p><span class="pill gold">Champion</span><p><a href="${ctx.prefix}/race/${row.id}">View bracket</a></p></article>`).join("") || `<p class="hint">The hall opens after the first finished tournament.</p>`;
+    document.getElementById("grid").innerHTML = (data.archive || []).filter((row) => row.champion).map((row, i) => `<article class="panel play-card"><h2>${escapeHtml(row.champion)}</h2><p class="hint">#${i + 1}</p><p class="hint">${escapeHtml(row.title || "Duck Race")}</p><p class="hint">${row.registered} ducks · ${row.finishedAt ? new Date(row.finishedAt).toLocaleDateString() : ""}</p><span class="pill gold">Champion</span><p><a href="${ctx.prefix}/race/${row.id}">View bracket</a></p></article>`).join("") || `<p class="hint">The hall opens after the first finished tournament.</p>`;
   </script>
 </body>
 </html>
