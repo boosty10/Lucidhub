@@ -22,10 +22,19 @@ export interface GameManifest {
   description: string;
   minPlayers: number;
   maxPlayers: number;
+  /** Local tables share one browser and do not wait for an online host. */
+  playMode?: "local" | "online";
   /** Hidden from the public games list until this is removed. */
   skeleton?: boolean;
   /** Player-facing URL prefix. Defaults to `/play/<id>`. Duck Race uses `/ducks`. */
   path?: string;
+  /** Room codes look like `<prefix>-XXXX`. Duck Race keeps DUCK. */
+  roomPrefix?: string;
+  /**
+   * The seed is the deck order. Do not send it to browsers. Duck Race still shares its seed
+   * because every client replays the same race from it.
+   */
+  concealSeed?: boolean;
   homeLabel?: string;
   settings: SettingField[];
   features?: {
@@ -58,6 +67,10 @@ export interface RunContextBase {
 
 export interface RunContext extends RunContextBase {
   seed: number;
+  /** True for a private or practice room. Lobby tournaments leave this unset. */
+  casual?: boolean;
+  /** Set when the match belongs to a private or practice room. */
+  roomCode?: string | null;
 }
 
 export interface RunRecord {
@@ -105,6 +118,16 @@ export interface GameModule {
   createRun(ctx: RunContext): RunRecord | RunError;
   sanitizeCosmetics?(input: Record<string, unknown>, prev: Record<string, unknown>): Record<string, unknown>;
   randomizeCosmetics?(current: Record<string, unknown>, index: number): Record<string, unknown>;
+  /** Per-player view of a live match. Omit hands that are not the viewer's. */
+  matchView?(runId: string, viewerId: string): unknown | null;
+  /** A seated player's move. Return `{ error, status }` to reject it. */
+  matchAction?(runId: string, viewerId: string, body: Record<string, unknown>): { error: string; status: number } | Record<string, unknown> | null;
+  /** Blocks a client-posted champion that the live match does not agree with. */
+  confirmResults?(runId: string, champion: string): void | RunError;
+  /** Drops in-memory match state. Tests call this between cases. */
+  reset?(): void;
+  /** Extra HTTP routes for this game. Called once when the hub starts. */
+  extraRoutes?(app: import("fastify").FastifyInstance): void;
 }
 
 export interface PublicMember {

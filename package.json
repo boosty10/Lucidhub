@@ -12,6 +12,7 @@
     "build": "vite build",
     "dev": "concurrently -n server,client -c green,cyan \"node --disable-warning=ExperimentalWarning --watch src/server/index.ts\" \"vite\"",
     "test": "vitest run",
+    "test:monopoly": "node games/monopoly/sanity.cjs",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "dev-login": "node --disable-warning=ExperimentalWarning scripts/dev-login.ts"

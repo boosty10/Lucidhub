@@ -1,5 +1,7 @@
-@import url("theme.css");
-.cards { display: grid; grid-template-columns: 1fr; gap: 12px; }
-.card h2 { margin: 8px 0; font-size: 28px; }
-.card .icon { font-size: 28px; }
-.card .meta { margin-top: 8px; color: var(--accent); font-weight: 900; font-size: 11px; letter-spacing: 1px; }
+/* Hallmark | shape: app screen | genre: playful | theme: brand | redesign: full | states: inherited */
+/* Hallmark | pre-emit critique: P4 H4 E4 S4 R5 V4 | weakest: H, room cards share the hosted-game system. */
+@import url("./theme.css");
+.cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); }
+.card h2 { margin: var(--space-xs) 0; font-size: 1.75rem; }
+.card .icon { display: none; }
+.card .meta { margin-top: var(--space-xs); color: var(--muted); font-weight: 700; font-size: .875rem; letter-spacing: normal; }

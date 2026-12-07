@@ -53,7 +53,7 @@ function HostedGames() {
   return (
     <section className="card">
       <h3>Hosted on Jflo Hub</h3>
-      <p className="muted">These run inside the hub. Lobbies, looks, and results stay here. Removing a player never bans them on Discord.</p>
+      <p className="muted">These run inside the hub with the same Discord login. Each game lists its play mode; local tables share one screen and keep their own browser history.</p>
       <ul className="list">
         {games.map((game) => (
           <li key={game.id}>
