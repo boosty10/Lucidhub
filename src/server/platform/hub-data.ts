@@ -131,8 +131,14 @@ export function hubHome(user: PlayUser, opts: { q?: string; offset?: number; lim
   const needle = q.toLowerCase();
   const hit = (...parts: string[]) => !needle || parts.join(" ").toLowerCase().includes(needle);
 
+  const staffViewer = isStaff(user.discordId);
   const hosted = listModules()
-    .filter((loaded) => !loaded.game.manifest.skeleton)
+    .filter((loaded) => {
+      const manifest = loaded.game.manifest;
+      if (manifest.skeleton) return false;
+      if (manifest.beta && !staffViewer) return false;
+      return true;
+    })
     .map((loaded) => {
       const id = loaded.game.manifest.id;
       return { loaded, id, path: publicPath(loaded.game), snap: lobbySnapshot(id), rows: standings(id) };
@@ -331,7 +337,8 @@ export function hubHome(user: PlayUser, opts: { q?: string; offset?: number; lim
     ? live.slice(0, 5).map((item) => ({ id: item.id, text: `${item.title} is open`, href: item.href }))
     : [];
 
-  const host = hosted[0] ? `${hosted[0].path}/admin` : null;
+  const hostGame = hosted.find((item) => !item.loaded.game.manifest.beta) ?? hosted[0];
+  const host = hostGame ? `${hostGame.path}/admin` : null;
 
   return {
     me: {

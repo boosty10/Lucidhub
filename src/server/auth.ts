@@ -61,6 +61,24 @@ export function sessionFromRequest(req: FastifyRequest): SessionWithHash | null 
   return row ? { ...row, tokenHash } : null;
 }
 
+function cookieValue(header: string | undefined, name: string) {
+  if (!header) return undefined;
+  for (const part of header.split(";")) {
+    const index = part.indexOf("=");
+    if (index > 0 && part.slice(0, index).trim() === name) return decodeURIComponent(part.slice(index + 1).trim());
+  }
+  return undefined;
+}
+
+/** The Discord session on a raw Cookie header. Used by Colyseus, which does not see Fastify's cookie parser. */
+export function sessionFromCookieHeader(header: string | undefined): SessionWithHash | null {
+  const token = cookieValue(header, SESSION_COOKIE);
+  if (!token) return null;
+  const tokenHash = hash(token);
+  const row = findSessionRow(tokenHash);
+  return row ? { ...row, tokenHash } : null;
+}
+
 export function requireAdmin(req: FastifyRequest, reply: FastifyReply): Admin | null {
   const admin = adminFromRequest(req);
   if (!admin) reply.code(401).send({ error: "not_signed_in" });

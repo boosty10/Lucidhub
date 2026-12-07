@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { WebSocketServer } from "ws";
 import { findSessionRow } from "../db.ts";
+import { isColyseusUpgrade } from "../multiplayer/paths.ts";
 import { addSocket, currentRun, joinLobby, removeSocket, socketHello } from "./lobby.ts";
 import { getModule } from "./registry.ts";
 import { blockedList } from "./security.ts";
@@ -18,6 +19,7 @@ function cookie(header: string | undefined, name: string) {
 export function attachRealtime(app: FastifyInstance) {
   const wss = new WebSocketServer({ noServer: true });
   app.server.on("upgrade", (req, socket, head) => {
+    if (isColyseusUpgrade(req.url)) return;
     const url = new URL(req.url || "/", "http://localhost");
     let gameId = url.searchParams.get("game");
     if (url.pathname === "/ducks/ws") gameId = "duck-race";

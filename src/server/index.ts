@@ -8,6 +8,7 @@ import { DeliveryWorker } from "./delivery.ts";
 import { keepAwake } from "./keepAwake.ts";
 import { ProcessManager } from "./processes.ts";
 import { ensureDailyBackup } from "./platform/features.ts";
+import { getModule } from "./platform/registry.ts";
 import { syncAll } from "./sync.ts";
 
 const DELIVERY_EVERY_MS = 10_000;
@@ -60,6 +61,7 @@ console.log("");
 console.log("  Jflo Hub is running");
 console.log(`  Dashboard: ${config.publicUrl}`);
 console.log(`  Duck Race: ${config.publicUrl}/ducks`);
+if (getModule("connect-four")) console.log(`  Connect Four (beta): ${config.publicUrl}/play/connect-four`);
 if (!discordLoginConfigured) console.log("  WARNING: Discord login is not configured yet. See SETUP.md.");
 if (!config.discord.botToken) console.log("  WARNING: DISCORD_BOT_TOKEN is not set, so prizes can't be sent yet. See SETUP.md.");
 if (config.adminDiscordIds.size === 0) console.log("  WARNING: ADMIN_DISCORD_IDS is empty, so nobody can sign in. See SETUP.md.");

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Connect Four table — JFLO</title>
+  <link rel="stylesheet" href="/platform/theme.css">
+  <link rel="stylesheet" href="/platform/play.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="top" id="header"></header>
+    <p class="meta">BETA</p>
+    <h1>Table <em id="code"></em></h1>
+    <p class="muted">Share the code. The host starts when both seats are filled. A third person can watch after the drop begins.</p>
+    <div id="list"></div>
+    <p><button class="primary" id="start" type="button" hidden>Start</button></p>
+    <p class="muted" id="note"></p>
+    <p><a id="back" href="">Back</a></p>
+  </div>
+  <script type="module">
+    import { api, escapeHtml, header, bindLogout, context } from "/platform/hub-ui.js";
+    const ctx = await context();
+    const base = "/api/play/" + ctx.game.id;
+    const code = new URLSearchParams(location.search).get("code")?.trim().toUpperCase() || "";
+    document.getElementById("back").href = ctx.prefix;
+    if (!code) { location.href = ctx.prefix; }
+    const me = await (await api(base + "/me")).json();
+    document.getElementById("header").innerHTML = header(me, "lobby", ctx);
+    bindLogout();
+    document.getElementById("code").textContent = code;
+    const note = document.getElementById("note");
+    const start = document.getElementById("start");
+    async function load() {
+      const res = await api(base + "/rooms/" + encodeURIComponent(code));
+      if (!res.ok) { note.textContent = "This table is gone."; return; }
+      const room = await res.json();
+      if (room.status === "running" && room.runId) {
+        location.href = ctx.prefix + "/run/" + room.runId + "?code=" + encodeURIComponent(room.code);
+        return;
+      }
+      document.getElementById("list").innerHTML = (room.members || []).map((member) =>
+        `<div class="lobby-row"><strong>${escapeHtml(member.displayName)}</strong><span>${member.host ? "Host" : "Seat"}</span></div>`
+      ).join("") || "<p class=\"muted\">Waiting for players.</p>";
+      start.hidden = !room.youAreHost;
+      start.disabled = (room.members || []).length < 2;
+    }
+    start.onclick = async () => {
+      note.textContent = "";
+      const res = await api(base + "/table/" + encodeURIComponent(code) + "/start", { method: "POST", body: "{}" });
+      const data = await res.json();
+      if (!res.ok) { note.textContent = data.error || "Could not start."; return; }
+      location.href = ctx.prefix + "/run/" + data.id + "?code=" + encodeURIComponent(data.code || code);
+    };
+    await load();
+    setInterval(() => void load(), 1500);
+  </script>
+</body>
+</html>

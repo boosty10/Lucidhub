@@ -97,3 +97,5 @@ npm test
 ```
 
 `test/play.test.ts` signs in through `/auth/dev`, saves a look, readies the lobby, starts a shared-seed run, and checks staff limits and the anti-alt rules. Point a new test at `/api/play/<id>/lobby/start` the same way.
+
+A 3D game (Connect Four is the first) also needs a Colyseus room and a scene in the lazy stage bundle. That path is `docs/3d-multiplayer.md`.

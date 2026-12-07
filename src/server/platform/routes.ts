@@ -136,7 +136,7 @@ function mePayload(gameId: string | null, user: PlayUser, row: SessionWithHash) 
 
 function profileGames(discordId: string) {
   return listModules()
-    .filter((loaded) => !loaded.game.manifest.skeleton)
+    .filter((loaded) => !loaded.game.manifest.skeleton && !loaded.game.manifest.beta)
     .map((loaded) => {
       const cosmetics = getCosmetics(discordId, loaded.game.manifest.id);
       const bits = [cosmetics.colorId, cosmetics.accessoryId].filter((part) => typeof part === "string" && part !== "none");
@@ -163,6 +163,7 @@ function publicGame(game: GameModule) {
     maxPlayers: game.manifest.maxPlayers,
     homeLabel: game.manifest.homeLabel ?? "Play",
     skeleton: Boolean(game.manifest.skeleton),
+    beta: Boolean(game.manifest.beta),
     cosmetics: Boolean(game.manifest.features?.cosmetics),
     clientEntry: game.clientEntry ?? null,
   };
@@ -222,7 +223,7 @@ export async function registerPlayRoutes(app: FastifyInstance) {
 
   app.get("/api/play/games", async () => ({
     games: listModules()
-      .filter((loaded) => !loaded.game.manifest.skeleton)
+      .filter((loaded) => !loaded.game.manifest.skeleton && !loaded.game.manifest.beta)
       .map((loaded) => publicGame(loaded.game)),
   }));
 
