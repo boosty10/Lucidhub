@@ -60,7 +60,7 @@ export function renderGenericHome(game: GameModule) {
   const body = `<div class="wrap"><header class="top"><a class="brand" href="/play">JFLO <b>GAMES</b></a><nav><a href="/play">Hub</a><a href="${path}">${escapeText(game.manifest.homeLabel || "Play")}</a><a href="${path}/lobby">Lobby</a></nav></header>
     <h1>${game.manifest.icon} ${escapeText(game.manifest.name)}</h1>
     <p class="muted">${escapeText(game.manifest.description)}</p>
-    <p><a class="primary" href="${escapeText(game.manifest.externalUrl || `${path}/lobby`)}">${game.manifest.externalUrl ? "Open tournament site" : "Enter lobby"}</a></p></div>`;
+    <p><a class="primary" href="${path}/lobby">Enter lobby</a></p></div>`;
   return page(game.manifest.name, body, "jflo");
 }
 
