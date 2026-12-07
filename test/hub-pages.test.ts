@@ -127,9 +127,9 @@ describe("JFLO Games hub pages", () => {
     const hub = await app.inject({ method: "GET", url: "/api/play/hub", cookies: { hub_sid: token } });
     const body = hub.json() as { me: { notify: boolean }; stats: { gamesAvailable: number; activeRooms: number; yourEntries: number; tournaments: number }; notifications: unknown[]; games: { id: string }[] };
     expect(body.me.notify).toBe(true);
-    expect(body.stats).toEqual({ gamesAvailable: 1, activeRooms: 0, yourEntries: 0, tournaments: 0 });
+    expect(body.stats).toEqual({ gamesAvailable: 2, activeRooms: 0, yourEntries: 0, tournaments: 0 });
     expect(body.notifications).toEqual([]);
-    expect(body.games.map((game) => game.id)).toEqual(["duck-race"]);
+    expect(body.games.map((game) => game.id)).toEqual(["duck-race", "monopoly"]);
     const lobby = await app.inject({ method: "GET", url: "/play", cookies: { hub_sid: token } });
     expect(lobby.body).toContain("You're on the list");
   });

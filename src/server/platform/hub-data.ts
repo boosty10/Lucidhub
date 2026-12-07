@@ -26,7 +26,7 @@ export function hubNotifyOn(discordId: string) {
 }
 
 export type GameArt = "duck" | "cards" | "wheel" | "generic";
-export type GameBadge = "live" | "open" | "waiting";
+export type GameBadge = "live" | "open" | "waiting" | "local" | "external";
 
 export interface HubGame {
   id: string;
@@ -157,7 +157,9 @@ export function hubHome(user: PlayUser, opts: { q?: string; offset?: number; lim
     const humans = item.snap.members.some((member) => !member.bot && member.connected);
     const runningRoom = gameRooms.some((room) => room.status === "running");
     const openRoom = gameRooms.some((room) => room.status === "open");
-    const badge: GameBadge = item.snap.run || runningRoom || gameEvents.some((event) => event.status === "running")
+    const badge: GameBadge = manifest.externalUrl ? "external" : manifest.playMode === "local"
+      ? "local"
+      : item.snap.run || runningRoom || gameEvents.some((event) => event.status === "running")
       ? "live"
       : humans || openRoom || gameEvents.some((event) => event.status === "registering")
         ? "open"
@@ -166,10 +168,10 @@ export function hubHome(user: PlayUser, opts: { q?: string; offset?: number; lim
       id: item.id,
       name: manifest.name,
       description: manifest.description,
-      href: item.path,
+      href: manifest.externalUrl || item.path,
       art: artFor(item.id, manifest.name),
       badge,
-      external: false,
+      external: Boolean(manifest.externalUrl),
     });
     if (item.snap.run) {
       const title = String(item.snap.settings.title || manifest.name);

@@ -213,6 +213,43 @@ describe("hosted games", () => {
     expect(statuses).toContain(429);
   });
 
+  it("lists Monopoly, gates its launch, and serves every runtime asset from nested pages", async () => {
+    const games = await app.inject({ method: "GET", url: "/api/play/games" });
+    expect(games.json().games).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "monopoly", path: "/play/monopoly", minPlayers: 2, maxPlayers: 6, skeleton: false }),
+    ]));
+    const anonymous = await app.inject({ method: "GET", url: "/play/monopoly" });
+    expect(anonymous.body).toContain("Sign in with Discord");
+    expect(anonymous.body).not.toContain('id="app"');
+    const { token } = await login("1001", "&next=/play/monopoly");
+    const directory = await app.inject({ method: "GET", url: "/play", cookies: { hub_sid: token } });
+    expect(directory.body).toContain('href="/play/monopoly"');
+    const catalog = await app.inject({ method: "GET", url: "/play/games?q=monopoly", cookies: { hub_sid: token } });
+    expect(catalog.body).toContain('href="/play/monopoly"');
+    expect(catalog.body).toContain("Local table");
+    const hub = await app.inject({ method: "GET", url: "/api/play/hub", cookies: { hub_sid: token } });
+    expect(hub.json().games).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "monopoly", badge: "local" }),
+    ]));
+    for (const url of ["/play/monopoly", "/play/monopoly/lobby", "/play/monopoly/run/local"]) {
+      const page = await app.inject({ method: "GET", url, cookies: { hub_sid: token } });
+      expect(page.statusCode).toBe(200);
+      expect(page.body).toContain('<base href="/play/monopoly/assets/">');
+      expect(page.body).toContain('src="game.js"');
+      expect(page.body).toContain('href="/play"');
+    }
+    for (const [file, type] of [["styles.css", "text/css"], ["game.js", "javascript"], ["jflo-logo.png", "image/png"]]) {
+      const asset = await app.inject({ method: "GET", url: `/play/monopoly/assets/${file}` });
+      expect(asset.statusCode).toBe(200);
+      expect(asset.headers["content-type"]).toContain(type);
+      expect(asset.rawPayload.length).toBeGreaterThan(100);
+    }
+    await post(token, "/api/play/monopoly/dev/bots", { count: 1, readyRate: 1 });
+    const sharedStart = await post(token, "/api/play/monopoly/lobby/start", {});
+    expect(sharedStart.statusCode).toBe(409);
+    expect(sharedStart.json().error).toContain("local table");
+  });
+
   it("registers the example module and starts it through the same lobby", async () => {
     const configRes = await app.inject({ method: "GET", url: "/api/play/config" });
     const ids = ((configRes.json() as { games: { id: string; skeleton?: boolean }[] }).games ?? []).map((game) => game.id);

@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-The dashboard is at http://localhost:5174 while developing, and at http://localhost:3100 after `npm start`. Duck Race is at `/ducks`.
+The dashboard is at http://localhost:5174 while developing, and at http://localhost:3100 after `npm start`. Duck Race is at `/ducks`. JFLO Estates · Monopoly is at `/play/monopoly`: 2–6 humans or bots share one screen, with the supplied local engine, seating, and browser history. It needs no additional service or configuration. See `games/monopoly/README.md` for its rules and checks.
 
 Copy `.env.example` to `.env`. Never commit `.env` or `data/hub.db`.
 

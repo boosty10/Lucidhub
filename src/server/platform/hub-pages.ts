@@ -35,6 +35,8 @@ const BADGE: Record<HubGame["badge"], string> = {
   live: "Live",
   open: "Open",
   waiting: "Waiting for Host",
+  local: "Local table",
+  external: "Tournament site",
 };
 
 function esc(value: unknown) {

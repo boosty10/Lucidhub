@@ -22,6 +22,10 @@ export interface GameManifest {
   description: string;
   minPlayers: number;
   maxPlayers: number;
+  /** Local tables share one browser and do not wait for an online host. */
+  playMode?: "local" | "online";
+  /** Separate game service; the hub links to it rather than starting a duplicate run. */
+  externalUrl?: string;
   /** Hidden from the public games list until this is removed. */
   skeleton?: boolean;
   /** Player-facing URL prefix. Defaults to `/play/<id>`. Duck Race uses `/ducks`. */

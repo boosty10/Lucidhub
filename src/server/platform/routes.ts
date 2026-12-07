@@ -161,6 +161,7 @@ function publicGame(game: GameModule) {
     aliases: mountsFor.filter((path) => path !== publicPath(game)),
     minPlayers: game.manifest.minPlayers,
     maxPlayers: game.manifest.maxPlayers,
+    playMode: game.manifest.playMode ?? "online",
     homeLabel: game.manifest.homeLabel ?? "Play",
     skeleton: Boolean(game.manifest.skeleton),
     cosmetics: Boolean(game.manifest.features?.cosmetics),
