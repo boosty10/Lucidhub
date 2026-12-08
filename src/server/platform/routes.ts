@@ -23,6 +23,7 @@ import {
   startRoom,
 } from "./features.ts";
 import { onSessionEnd, sessionFromRequest, unblockAccount, type SessionWithHash } from "../auth.ts";
+import { tableOpener } from "../multiplayer/tables.ts";
 import {
   clearBots,
   clearKicked,
@@ -466,6 +467,7 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     const game = gameOr404(req.params.game, reply);
     const player = requirePlayer(req, reply);
     if (!game || !player) return;
+    if (game.manifest.serverResults) return reply.code(403).send({ error: "server_results" });
     const champion = String(req.body?.champion || "");
     const results = Array.isArray(req.body?.results) ? req.body.results : [];
     const live = findRun(game.manifest.id, req.params.id);
@@ -638,6 +640,12 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     const game = gameOr404(req.params.game, reply);
     const player = requirePlayer(req, reply);
     if (!game || !player) return;
+    const ranked = tableOpener(game.manifest.id);
+    if (ranked) {
+      const opened = ranked(req.params.code, player.user);
+      if ("error" in opened) return reply.code(opened.status).send(opened);
+      return opened;
+    }
     const result = startRoom(game.manifest.id, player.user, req.params.code);
     if ("error" in result) return reply.code(result.status ?? 400).send(result);
     return result;

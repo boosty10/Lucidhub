@@ -19,7 +19,7 @@ Register the scene in `src/stage/games` by adding a dynamic import in `src/stage
 <script type="module" src="/play/stage/mount.js"></script>
 ```
 
-`npm run build` (and `npm run dev`) writes that file to `dist/stage`. `useRoom` in `src/stage/net/useRoom.ts` joins Colyseus with the Discord cookie already on the page. Pass the hub room code, uppercased:
+`npm run build` (and `npm run dev`) writes that file to `dist/stage`. The browser client is `@colyseus/sdk` 0.18, the same generation as the server. `useRoom` in `src/stage/net/useRoom.ts` joins with the Discord cookie already on the page. Pass the hub room code, uppercased:
 
 ```ts
 const { snap, send } = useRoom("your_room", code);
@@ -38,7 +38,7 @@ static async onAuth(_token: string, _options: unknown, context: AuthContext) {
 }
 ```
 
-Call `registerGameRoom` from the module's `server.ts`. The hub attaches one Colyseus server inside `buildApp` and defines each room once, filtered by the hub room `code`. Matchmaking is `POST /play/realtime/matchmake/joinOrCreate/<room>`. The dev server already proxies `/play`, including websockets.
+Call `registerGameRoom` from the module's `server.ts`. The hub attaches one Colyseus server inside `buildApp` and defines each room once, filtered by the hub room `code`. Matchmaking accepts `joinOrCreate` and `reconnect` only, at `POST /play/realtime/matchmake/<method>/<room>`. `joinOrCreate` is keyed by the hub room code, so one table is one room. The dev server already proxies `/play`, including websockets.
 
 Inside the room:
 

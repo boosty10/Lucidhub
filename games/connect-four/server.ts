@@ -17,6 +17,7 @@ const connectFour: GameModule = {
     minPlayers: 2,
     maxPlayers: 2,
     beta: true,
+    serverResults: true,
     homeLabel: "Play",
     settings: [
       { key: "title", label: "Title", type: "text", default: "Connect Four", maxLength: 40 },

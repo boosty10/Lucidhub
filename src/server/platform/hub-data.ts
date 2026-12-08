@@ -122,6 +122,7 @@ interface RoomSql {
   code: string;
   game_id: string;
   status: string;
+  run_id: string | null;
 }
 
 export function hubHome(user: PlayUser, opts: { q?: string; offset?: number; limit?: number } = {}): HubHome {
@@ -145,7 +146,7 @@ export function hubHome(user: PlayUser, opts: { q?: string; offset?: number; lim
     });
   const nameByGame = new Map(hosted.map((item) => [item.id, item.loaded.game.manifest.name]));
 
-  const rooms = db.prepare(`SELECT code, game_id, status FROM play_rooms WHERE status IN ('open', 'running')`).all() as unknown as RoomSql[];
+  const rooms = db.prepare(`SELECT code, game_id, status, run_id FROM play_rooms WHERE status IN ('open', 'running')`).all() as unknown as RoomSql[];
   const mine = new Set(
     (db.prepare(`SELECT code FROM play_room_members WHERE discord_id = ?`).all(user.discordId) as { code: string }[]).map((row) => row.code),
   );
@@ -177,13 +178,23 @@ export function hubHome(user: PlayUser, opts: { q?: string; offset?: number; lim
       badge,
       external: false,
     });
-    if (item.snap.run) {
+    if (item.snap.run && !manifest.serverResults) {
       const title = String(item.snap.settings.title || manifest.name);
       live.push({ id: item.snap.run.id, title, detail: "Tournament in progress", href: `${item.path}/race/${item.snap.run.id}` });
     }
     for (const room of gameRooms) {
       if (room.status !== "running" && room.status !== "open") continue;
       const yours = mine.has(room.code);
+      if (manifest.serverResults) {
+        const running = room.status === "running" && Boolean(room.run_id);
+        live.push({
+          id: `${item.id}-room-${room.code}`,
+          title: manifest.name,
+          detail: yours ? `Your room · ${room.code}` : running ? "A table is in progress" : "A table is open",
+          href: running ? `${item.path}/run/${room.run_id}?code=${encodeURIComponent(room.code)}` : yours ? `${item.path}/lobby?code=${encodeURIComponent(room.code)}` : item.path,
+        });
+        continue;
+      }
       live.push({
         id: `${item.id}-room-${live.length}`,
         title: manifest.name,

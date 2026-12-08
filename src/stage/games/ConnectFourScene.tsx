@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useSpring, animated } from "@react-spring/three";
-import { CuboidCollider, RigidBody } from "@react-three/rapier";
+import { CuboidCollider, CylinderCollider, RigidBody } from "@react-three/rapier";
 import { GameStage } from "../GameStage.tsx";
 import { PhysicsStage, usePhysicsLive } from "../PhysicsStage.tsx";
 import { useRoom } from "../net/useRoom.ts";
@@ -45,7 +45,7 @@ function PhysicsDisc({ col, row, player }: { col: number; row: number; player: n
         <CuboidCollider args={[0.42, 0.08, 0.42]} />
       </RigidBody>
       <RigidBody position={[x, 8, z]} colliders={false} restitution={0.06} friction={0.9} linearDamping={0.4} lockRotations ccd>
-        <CuboidCollider args={[0.34, 0.09, 0.34]} />
+        <CylinderCollider args={[0.09, 0.36]} rotation={[Math.PI / 2, 0, 0]} />
         <DiscMesh player={player} />
       </RigidBody>
     </group>

@@ -8,9 +8,26 @@ import { allowMessage, forgetMessageKey } from "../../src/server/multiplayer/rat
 import { defineRoomOnce } from "../../src/server/multiplayer/registry.ts";
 import { CELLS, ConnectFourMatch, decideDrop, type SeatRole } from "./rules.ts";
 import { ConnectFourState } from "./state.ts";
-import { CONNECT_FOUR, endHubRoom, rematchTable, settleTable } from "./table.ts";
+import { CONNECT_FOUR, onTableDisposed, rematchTable, settleTable } from "./table.ts";
 
 export const CONNECT_FOUR_ROOM = "connect_four";
+
+/** Survives a Colyseus dispose so a refresh can rebuild the same unsettled table. */
+const matches = new Map<string, ConnectFourMatch>();
+
+export function resetLiveMatches() {
+  matches.clear();
+  ConnectFourRoom.reconnectSeconds = 20;
+}
+
+function matchFor(runId: string) {
+  let match = matches.get(runId);
+  if (!match) {
+    match = new ConnectFourMatch();
+    matches.set(runId, match);
+  }
+  return match;
+}
 
 interface SeatAuth {
   discordId: string;
@@ -36,6 +53,9 @@ function readAuth(auth: unknown): SeatAuth | null {
 }
 
 export class ConnectFourRoom extends Room<{ state: ConnectFourState }> {
+  /** Tests shorten this. A seated player who does not return in time forfeits. */
+  static reconnectSeconds = 20;
+
   match = new ConnectFourMatch();
   roles = new Map<string, SeatRole>();
   settled = false;
@@ -55,6 +75,8 @@ export class ConnectFourRoom extends Room<{ state: ConnectFourState }> {
     const seat2 = run?.players[1];
     if (!seat1 || !seat2) throw new ServerError(409, "That table has no players.");
     this.maxClients = 12;
+    this.match = matchFor(run.id);
+    this.settled = this.match.phase !== "playing";
     const state = new ConnectFourState();
     state.roomCode = hubRoom.code;
     state.runId = run.id;
@@ -62,7 +84,13 @@ export class ConnectFourRoom extends Room<{ state: ConnectFourState }> {
     state.seat2 = seat2.id;
     state.name1 = seat1.name;
     state.name2 = seat2.name;
-    for (let i = 0; i < CELLS; i++) state.cells.push(0);
+    for (let i = 0; i < CELLS; i++) state.cells.push(this.match.cells[i] ?? 0);
+    state.turn = this.match.turn;
+    state.phase = this.match.phase;
+    state.winnerSeat = this.match.winner;
+    state.moveCount = this.match.cells.filter((cell) => cell !== 0).length;
+    state.rematch1 = this.match.rematch[0];
+    state.rematch2 = this.match.rematch[1];
     this.setState(state);
 
     this.onMessage("drop", (client, message: unknown) => {
@@ -71,7 +99,7 @@ export class ConnectFourRoom extends Room<{ state: ConnectFourState }> {
       const role = this.roles.get(client.sessionId) ?? "spectator";
       const result = decideDrop(this.match, role, col);
       if (!result.ok) return;
-      this.pushBoard();
+      this.syncBoard(true);
       if (result.over) this.finish();
     });
 
@@ -99,30 +127,47 @@ export class ConnectFourRoom extends Room<{ state: ConnectFourState }> {
 
   async onLeave(client: Client, code?: number) {
     const role = this.roles.get(client.sessionId);
-    if ((role === "seat1" || role === "seat2") && code !== CloseCode.CONSENTED) {
+    const consented = code === CloseCode.CONSENTED;
+    if ((role === "seat1" || role === "seat2") && !consented) {
       try {
-        await this.allowReconnection(client, 20);
+        await this.allowReconnection(client, ConnectFourRoom.reconnectSeconds);
         return;
       } catch {
-        // The Discord id still owns the seat. A later join with the same account takes it back.
+        this.forfeit(role);
       }
     }
     this.roles.delete(client.sessionId);
     forgetMessageKey(`c4:${client.sessionId}`);
     if (role === "spectator" && this.state.spectators > 0) this.state.spectators -= 1;
+    // A refresh is a consented leave. The seat is free to reclaim and the hub table stays open.
   }
 
   onDispose() {
     if (!this.state?.roomCode || !this.state.runId) return;
-    endHubRoom(this.state.roomCode, this.state.runId);
+    if (this.settled) matches.delete(this.state.runId);
+    onTableDisposed({
+      settled: this.settled,
+      abandoned: false,
+      code: this.state.roomCode,
+      runId: this.state.runId,
+    });
   }
 
-  private pushBoard() {
+  private syncBoard(countMove: boolean) {
     for (let i = 0; i < CELLS; i++) this.state.cells[i] = this.match.cells[i] ?? 0;
     this.state.turn = this.match.turn;
-    this.state.moveCount += 1;
     this.state.phase = this.match.phase;
     this.state.winnerSeat = this.match.winner;
+    if (countMove) this.state.moveCount += 1;
+  }
+
+  /** The seat that did not return loses. The other seat is the recorded winner. */
+  private forfeit(role: "seat1" | "seat2") {
+    if (this.settled || this.match.phase !== "playing") return;
+    this.match.phase = "won";
+    this.match.winner = role === "seat1" ? 2 : 1;
+    this.syncBoard(false);
+    this.finish();
   }
 
   private finish() {
@@ -136,15 +181,17 @@ export class ConnectFourRoom extends Room<{ state: ConnectFourState }> {
     settleTable(
       this.state.runId,
       winner,
-      [{ winner: winner?.name ?? "", grid: this.match.cells.slice() }],
-      { id: this.state.seat1, name: this.state.name1, role: roleOf(this.state.seat1) },
+      [{ winner: winner?.name ?? "", grid: this.match.cells.slice(), forfeit: this.match.cells.every((cell) => cell === 0) && this.match.winner !== 0 }],
+      { id: winner?.id ?? this.state.seat1, name: winner?.name ?? this.state.name1, role: roleOf(winner?.id ?? this.state.seat1) },
     );
   }
 
   private rematch() {
     const next = rematchTable(this.state.roomCode, { id: this.state.seat1, name: this.state.name1, role: roleOf(this.state.seat1) });
     if ("error" in next) return;
-    this.match.reset();
+    matches.delete(this.state.runId);
+    this.match = new ConnectFourMatch();
+    matches.set(next.id, this.match);
     this.settled = false;
     this.state.runId = next.id;
     this.state.phase = "playing";

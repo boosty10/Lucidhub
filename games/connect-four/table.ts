@@ -3,9 +3,9 @@
 
 import { db } from "../../src/server/db.ts";
 import { describeRoom } from "../../src/server/platform/features.ts";
-import { broadcast, bumpEvent, findRun, recordResults, startRoster } from "../../src/server/platform/lobby.ts";
+import { broadcast, bumpEvent, findRun, recordResults, releaseCurrentRun, startRoster } from "../../src/server/platform/lobby.ts";
 import { roleOf } from "../../src/server/platform/roles.ts";
-import { eventRow, finishPlayEvent, getPlayUser, sanitizeName, writeAudit, type AuditActor, type PlayUser } from "../../src/server/platform/store.ts";
+import { eventRow, finishPlayEvent, getPlayUser, sanitizeName, uniqueLabel, writeAudit, type AuditActor, type PlayUser } from "../../src/server/platform/store.ts";
 import type { RunPlayer } from "../../src/server/platform/types.ts";
 
 export const CONNECT_FOUR = "connect-four";
@@ -24,11 +24,7 @@ function asPlayers(code: string, hostId: string): { players: RunPlayer[] } | { e
   const used = new Set<string>();
   const players = [host, guest].map((member) => {
     const user = getPlayUser(member.id);
-    const base = sanitizeName(member.displayName, "Player");
-    let name = base;
-    let n = 2;
-    while (used.has(name.toLowerCase())) name = `${base} ${n++}`.slice(0, 24);
-    used.add(name.toLowerCase());
+    const name = uniqueLabel(sanitizeName(member.displayName, "Player"), used);
     const player: RunPlayer = {
       id: member.id,
       username: user?.username ?? member.displayName,
@@ -99,7 +95,14 @@ export function settleTable(
   results: unknown[],
   actor: AuditActor,
 ) {
-  if (winner) return recordResults(CONNECT_FOUR, runId, winner.name, results, actor);
+  const wrote = winner
+    ? recordResults(CONNECT_FOUR, runId, winner.name, results, actor)
+    : closeDraw(runId, results, actor);
+  if (wrote && "ok" in wrote && wrote.ok) releaseCurrentRun(CONNECT_FOUR, runId);
+  return wrote;
+}
+
+function closeDraw(runId: string, results: unknown[], actor: AuditActor) {
   const row = eventRow(CONNECT_FOUR, runId);
   if (!row) return { error: "no_race" as const, status: 404 as const };
   if (row.status !== "running") return { error: "immutable" as const, status: 409 as const };
@@ -115,4 +118,24 @@ export function settleTable(
 /** Drops a finished table off Live Now. The result row stays. */
 export function endHubRoom(code: string, runId: string) {
   db.prepare(`UPDATE play_rooms SET status = 'ended' WHERE code = ? AND run_id = ? AND status = 'running'`).run(code, runId);
+}
+
+/**
+ * A Colyseus room going away is not the same as the match ending.
+ * An unsettled table stays open so the next join can rebuild the room.
+ * A settled match, or an explicit abandon, leaves Live Now and closes the result if it is still running.
+ */
+export function onTableDisposed(info: { settled: boolean; abandoned: boolean; code: string; runId: string }) {
+  if (!info.code || !info.runId) return;
+  if (!info.settled && !info.abandoned) return;
+  if (!info.settled && info.abandoned) {
+    const row = eventRow(CONNECT_FOUR, info.runId);
+    if (row?.status === "running") {
+      finishPlayEvent(info.runId, "", null, [{ abandoned: true }]);
+      writeAudit(null, "record_results", "abandoned", CONNECT_FOUR, true);
+      bumpEvent(CONNECT_FOUR);
+      releaseCurrentRun(CONNECT_FOUR, info.runId);
+    }
+  }
+  endHubRoom(info.code, info.runId);
 }

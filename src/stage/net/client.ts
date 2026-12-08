@@ -1,4 +1,4 @@
-import { Client, type Room } from "colyseus.js";
+import { Client, type Room } from "@colyseus/sdk";
 
 /** Same origin, under /play, so dev (port 5174) and the hub (port 3100) share one proxy and one cookie. */
 export function hubClient() {

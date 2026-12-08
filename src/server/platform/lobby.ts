@@ -18,6 +18,7 @@ import {
   upsertPlayUser,
   saveCosmetics,
   sanitizeName,
+  uniqueLabel,
   writeAudit,
   type AuditActor,
 } from "./store.ts";
@@ -298,11 +299,7 @@ export function leaveAll(discordId: string) {
 export function raceRoster(gameId: string): RunPlayer[] {
   const used = new Set<string>();
   return fieldMembers(gameId).map((member) => {
-    const base = member.displayName || member.username || "Duck";
-    let raceName = base;
-    let n = 2;
-    while (used.has(raceName.toLowerCase())) raceName = `${base} ${n++}`.slice(0, 24);
-    used.add(raceName.toLowerCase());
+    const raceName = uniqueLabel(member.displayName || member.username || "Duck", used);
     return {
       id: member.id,
       username: member.username,
@@ -318,6 +315,11 @@ export function raceRoster(gameId: string): RunPlayer[] {
 
 export function currentRun(gameId: string): RunRecord | null {
   return runs.get(gameId) ?? null;
+}
+
+/** Drops the hub's "current run" pointer after a server-run table is settled. The stored event stays. */
+export function releaseCurrentRun(gameId: string, runId: string) {
+  if (runs.get(gameId)?.id === runId) runs.set(gameId, null);
 }
 
 export function findRun(gameId: string, id: string): RunRecord | null {

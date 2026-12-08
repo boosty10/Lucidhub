@@ -48,7 +48,8 @@ export async function attachMultiplayer(app: FastifyInstance) {
     async (req, reply) => {
       const method = req.params.method;
       const roomName = req.params.roomName;
-      if (!matchMaker.controller.exposedMethods.includes(method)) return reply.code(404).send({ error: "invalid method" });
+      // joinOrCreate is keyed by the hub room code, so one table cannot spawn two rooms. create is refused.
+      if (method !== "joinOrCreate" && method !== "reconnect") return reply.code(404).send({ error: "invalid method" });
       if (!/^[a-zA-Z0-9_-]{1,40}$/.test(roomName)) return reply.code(400).send({ error: "bad room" });
       const cookie = typeof req.headers.cookie === "string" ? req.headers.cookie : undefined;
       const who = sessionFromCookieHeader(cookie)?.discordId ?? "anon";

@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/server/app.ts";
 import type { Bot } from "../src/server/bot.ts";
 import { sessionFromCookieHeader } from "../src/server/auth.ts";
-import { allowMessage, resetMessageRates } from "../src/server/multiplayer/rate.ts";
+import { allowMessage, rateKeyCount, resetMessageRates } from "../src/server/multiplayer/rate.ts";
 import { resetPlatform } from "../src/server/platform/reset.ts";
 import { ProcessManager } from "../src/server/processes.ts";
 import { CELLS, ConnectFourMatch, decideDrop, dropDisc, emptyBoard, findWinner, isBoardFull } from "../games/connect-four/rules.ts";
 import { matchMaker } from "colyseus";
-import { openTable, rematchTable, settleTable } from "../games/connect-four/table.ts";
+import { Client, type Room } from "@colyseus/sdk";
+import { ConnectFourRoom, resetLiveMatches } from "../games/connect-four/room.ts";
+import { onTableDisposed, openTable, rematchTable, settleTable } from "../games/connect-four/table.ts";
+import { uniqueLabel } from "../src/server/platform/store.ts";
 
 const fakeBot = { ready: () => false, status: async () => ({}), registerCommands: async () => {}, post: async () => {} } as unknown as Bot;
 
@@ -114,10 +117,12 @@ describe("connect four room auth and the hub result", () => {
 
   beforeEach(async () => {
     resetMessageRates();
+    resetLiveMatches();
     resetPlatform();
     ({ app } = await buildApp(fakeBot, new ProcessManager()));
   });
   afterEach(async () => {
+    ConnectFourRoom.reconnectSeconds = 20;
     await Promise.all(matchMaker.disconnectAll());
     await app.close();
   });
@@ -158,6 +163,14 @@ describe("connect four room auth and the hub result", () => {
     expect(allowMessage("burst", 2, 1_000)).toBe(true);
     expect(allowMessage("burst", 2, 1_000)).toBe(true);
     expect(allowMessage("burst", 2, 1_000)).toBe(false);
+    resetMessageRates();
+    // A rejected attempt is not stored, so it cannot keep the window open.
+    expect(allowMessage("once", 1, 1_000, 0)).toBe(true);
+    expect(allowMessage("once", 1, 1_000, 100)).toBe(false);
+    expect(allowMessage("once", 1, 1_000, 1_001)).toBe(true);
+    allowMessage("stale", 2, 1_000, 0);
+    expect(allowMessage("fresh", 2, 1_000, 120_000)).toBe(true);
+    expect(rateKeyCount()).toBe(1);
   });
 
   it("hides the beta table from players and shows it to staff", async () => {
@@ -207,6 +220,13 @@ describe("connect four room auth and the hub result", () => {
     const seat = reserved.json() as { sessionId?: string; name?: string; room?: { name?: string } };
     expect(seat.sessionId).toEqual(expect.any(String));
     expect(seat.room?.name ?? seat.name).toBe("connect_four");
+    const created = await app.inject({
+      method: "POST",
+      url: "/play/realtime/matchmake/create/connect_four",
+      headers: { cookie: host.cookie },
+      payload: { code },
+    });
+    expect(created.statusCode).toBe(404);
 
     const watcher = await app.inject({
       method: "POST",
@@ -215,6 +235,10 @@ describe("connect four room auth and the hub result", () => {
       payload: { code },
     });
     expect(watcher.statusCode).toBe(200);
+    const watcherSeat = watcher.json() as { roomId?: string };
+    const guestSeat = reserved.json() as { roomId?: string };
+    expect(guestSeat.roomId).toEqual(expect.any(String));
+    expect(watcherSeat.roomId).toBe(guestSeat.roomId);
 
     const match = new ConnectFourMatch();
     for (const col of [0, 0, 1, 1, 2, 2, 3]) expect(match.drop(match.turn, col).ok).toBe(true);
@@ -239,6 +263,150 @@ describe("connect four room auth and the hub result", () => {
     expect(rows.find((row) => row.id === "1001")?.wins).toBe(1);
     expect(rows.find((row) => row.id === "1002")?.wins).toBe(0);
   });
+
+  it("keeps a 24-character name unique without hanging", () => {
+    const used = new Set<string>();
+    const base = "A".repeat(24);
+    const first = uniqueLabel(base, used);
+    const second = uniqueLabel(base, used);
+    const third = uniqueLabel(base, used);
+    expect(first).toBe(base);
+    expect(second).not.toBe(first);
+    expect(third).not.toBe(second);
+    expect(second.length).toBeLessThanOrEqual(24);
+    expect(third.length).toBeLessThanOrEqual(24);
+  });
+
+  it("refuses a client-posted champion and the casual room start", async () => {
+    const host = await login("1001");
+    const guest = await login("1002");
+    const same = "B".repeat(24);
+    expect((await post(host.token, "/api/play/me", { displayName: same })).statusCode).toBe(200);
+    expect((await post(guest.token, "/api/play/me", { displayName: same })).statusCode).toBe(200);
+    const opened = await post(host.token, "/api/play/connect-four/rooms", { kind: "private", seats: 2, botCount: 0, fillBots: false });
+    const code = (opened.json() as { room: { code: string } }).room.code;
+    expect((await post(guest.token, "/api/play/connect-four/rooms/join", { code })).statusCode).toBe(200);
+    const started = await post(host.token, `/api/play/connect-four/rooms/${code}/start`);
+    expect(started.statusCode).toBe(200);
+    const run = started.json() as { id: string; names: string[]; casual?: boolean; already?: boolean };
+    expect(run.casual).not.toBe(true);
+    expect(run.names).toHaveLength(2);
+    expect(new Set(run.names).size).toBe(2);
+    const forged = await post(guest.token, `/api/play/connect-four/run/${run.id}/results`, { champion: run.names[1], results: [] });
+    expect(forged.statusCode).toBe(403);
+    expect(forged.json()).toMatchObject({ error: "server_results" });
+
+    const hub = await app.inject({ method: "GET", url: "/api/play/hub", cookies: { hub_sid: host.token } });
+    const live = (hub.json() as { live: { detail: string; href: string }[] }).live;
+    expect(live.some((item) => item.detail === "Tournament in progress" || item.href.includes("/race/"))).toBe(false);
+    expect(live.some((item) => item.href.includes(`/run/${run.id}`) && item.href.includes(code) && item.detail.includes(code))).toBe(true);
+
+    onTableDisposed({ settled: false, abandoned: false, code, runId: run.id });
+    const still = await app.inject({ method: "GET", url: `/api/play/connect-four/rooms/${code}`, cookies: { hub_sid: host.token } });
+    expect((still.json() as { status: string }).status).toBe("running");
+    onTableDisposed({ settled: false, abandoned: true, code, runId: run.id });
+    const ended = await app.inject({ method: "GET", url: `/api/play/connect-four/rooms/${code}`, cookies: { hub_sid: host.token } });
+    expect((ended.json() as { status: string }).status).toBe("ended");
+    const hubAfter = await app.inject({ method: "GET", url: "/api/play/hub", cookies: { hub_sid: host.token } });
+    const liveAfter = (hubAfter.json() as { live: { href: string }[] }).live;
+    expect(liveAfter.some((item) => item.href.includes(code))).toBe(false);
+  });
+
+  it("plays a win through the 0.18 client, then lets a dropped seat rejoin the same board", async () => {
+    const host = await login("1001");
+    const guest = await login("1002");
+    const opened = await post(host.token, "/api/play/connect-four/rooms", { kind: "private", seats: 2, botCount: 0, fillBots: false });
+    const code = (opened.json() as { room: { code: string } }).room.code;
+    expect((await post(guest.token, "/api/play/connect-four/rooms/join", { code })).statusCode).toBe(200);
+    const started = await post(host.token, `/api/play/connect-four/table/${code}/start`);
+    const runId = (started.json() as { id: string }).id;
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const address = app.server.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    const url = `http://127.0.0.1:${address.port}/play/realtime`;
+    const seat1 = new Client(url, { headers: { cookie: `hub_sid=${host.token}` } });
+    const seat2 = new Client(url, { headers: { cookie: `hub_sid=${guest.token}` } });
+    const pink = await seat1.joinOrCreate("connect_four", { code });
+    const gold = await seat2.joinOrCreate("connect_four", { code });
+    expect(pink.roomId).toBe(gold.roomId);
+
+    const moves = [0, 0, 1, 1, 2, 2, 3];
+    pink.send("drop", { col: moves[0] });
+    await waitForMove(pink, 1);
+    await pink.leave(true);
+    await gold.leave(true);
+    const during = await app.inject({ method: "GET", url: `/api/play/connect-four/rooms/${code}`, cookies: { hub_sid: host.token } });
+    expect((during.json() as { status: string }).status).toBe("running");
+
+    const back = await seat1.joinOrCreate("connect_four", { code });
+    await waitForCell(back, 0, 1);
+    const back2 = await seat2.joinOrCreate("connect_four", { code });
+    expect(back.roomId).toBe(back2.roomId);
+    for (let i = 1; i < moves.length; i++) {
+      const actor = i % 2 === 0 ? back : back2;
+      actor.send("drop", { col: moves[i] });
+      await waitForMove(actor, i + 1);
+    }
+    await waitForPhase(back, "won");
+    expect(back.state.winnerSeat).toBe(1);
+    const board = await app.inject({ method: "GET", url: "/api/play/connect-four/leaderboard", cookies: { hub_sid: host.token } });
+    expect((board.json() as { leaders: { id: string; wins: number }[] }).leaders.find((row) => row.id === "1001")?.wins).toBe(1);
+    await back.leave(true);
+    await back2.leave(true);
+    await waitFor(async () => {
+      const row = await app.inject({ method: "GET", url: `/api/play/connect-four/rooms/${code}`, cookies: { hub_sid: host.token } });
+      return (row.json() as { status: string }).status === "ended";
+    });
+    expect(runId).toEqual(expect.any(String));
+  });
+
+  it("records a forfeit when a seat does not reconnect", async () => {
+    ConnectFourRoom.reconnectSeconds = 1;
+    const host = await login("1001");
+    const guest = await login("1002");
+    const opened = await post(host.token, "/api/play/connect-four/rooms", { kind: "private", seats: 2, botCount: 0, fillBots: false });
+    const code = (opened.json() as { room: { code: string } }).room.code;
+    expect((await post(guest.token, "/api/play/connect-four/rooms/join", { code })).statusCode).toBe(200);
+    expect((await post(host.token, `/api/play/connect-four/table/${code}/start`)).statusCode).toBe(200);
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const address = app.server.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    const url = `http://127.0.0.1:${address.port}/play/realtime`;
+    const pink = await new Client(url, { headers: { cookie: `hub_sid=${host.token}` } }).joinOrCreate("connect_four", { code });
+    const gold = await new Client(url, { headers: { cookie: `hub_sid=${guest.token}` } }).joinOrCreate("connect_four", { code });
+    await gold.leave(false);
+    await waitForPhase(pink, "won");
+    expect(pink.state.winnerSeat).toBe(1);
+    const board = await app.inject({ method: "GET", url: "/api/play/connect-four/leaderboard", cookies: { hub_sid: host.token } });
+    expect((board.json() as { leaders: { id: string; wins: number }[] }).leaders.find((row) => row.id === "1001")?.wins).toBe(1);
+    await pink.leave(true);
+  });
+
+function waitFor(check: () => Promise<boolean> | boolean, ms = 4000) {
+  const start = Date.now();
+  return new Promise<void>((resolve, reject) => {
+    const tick = () => {
+      Promise.resolve(check()).then((ok) => {
+        if (ok) resolve();
+        else if (Date.now() - start > ms) reject(new Error("timed out"));
+        else setTimeout(tick, 30);
+      }).catch(reject);
+    };
+    tick();
+  });
+}
+
+function waitForMove(room: Room, count: number) {
+  return waitFor(() => Number(room.state?.moveCount) >= count);
+}
+
+function waitForCell(room: Room, index: number, player: number) {
+  return waitFor(() => Number(room.state?.cells?.[index]) === player);
+}
+
+function waitForPhase(room: Room, phase: string) {
+  return waitFor(() => String(room.state?.phase) === phase);
+}
 
   it("does not let the host open a table alone", async () => {
     const host = await login("1001");
