@@ -23,6 +23,7 @@ import {
   startRoom,
 } from "./features.ts";
 import { onSessionEnd, sessionFromRequest, unblockAccount, type SessionWithHash } from "../auth.ts";
+import { tableOpener } from "../multiplayer/tables.ts";
 import {
   clearBots,
   clearKicked,
@@ -136,7 +137,7 @@ function mePayload(gameId: string | null, user: PlayUser, row: SessionWithHash) 
 
 function profileGames(discordId: string) {
   return listModules()
-    .filter((loaded) => !loaded.game.manifest.skeleton)
+    .filter((loaded) => !loaded.game.manifest.skeleton && !loaded.game.manifest.beta)
     .map((loaded) => {
       const cosmetics = getCosmetics(discordId, loaded.game.manifest.id);
       const bits = [cosmetics.colorId, cosmetics.accessoryId].filter((part) => typeof part === "string" && part !== "none");
@@ -163,6 +164,7 @@ function publicGame(game: GameModule) {
     maxPlayers: game.manifest.maxPlayers,
     homeLabel: game.manifest.homeLabel ?? "Play",
     skeleton: Boolean(game.manifest.skeleton),
+    beta: Boolean(game.manifest.beta),
     cosmetics: Boolean(game.manifest.features?.cosmetics),
     clientEntry: game.clientEntry ?? null,
   };
@@ -222,7 +224,7 @@ export async function registerPlayRoutes(app: FastifyInstance) {
 
   app.get("/api/play/games", async () => ({
     games: listModules()
-      .filter((loaded) => !loaded.game.manifest.skeleton)
+      .filter((loaded) => !loaded.game.manifest.skeleton && !loaded.game.manifest.beta)
       .map((loaded) => publicGame(loaded.game)),
   }));
 
@@ -465,6 +467,7 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     const game = gameOr404(req.params.game, reply);
     const player = requirePlayer(req, reply);
     if (!game || !player) return;
+    if (game.manifest.serverResults) return reply.code(403).send({ error: "server_results" });
     const champion = String(req.body?.champion || "");
     const results = Array.isArray(req.body?.results) ? req.body.results : [];
     const live = findRun(game.manifest.id, req.params.id);
@@ -637,6 +640,12 @@ export async function registerPlayRoutes(app: FastifyInstance) {
     const game = gameOr404(req.params.game, reply);
     const player = requirePlayer(req, reply);
     if (!game || !player) return;
+    const ranked = tableOpener(game.manifest.id);
+    if (ranked) {
+      const opened = ranked(req.params.code, player.user);
+      if ("error" in opened) return reply.code(opened.status).send(opened);
+      return opened;
+    }
     const result = startRoom(game.manifest.id, player.user, req.params.code);
     if ("error" in result) return reply.code(result.status ?? 400).send(result);
     return result;

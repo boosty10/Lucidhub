@@ -6,6 +6,7 @@ import fastifyStatic from "@fastify/static";
 import { registerAuthRoutes } from "./auth.ts";
 import type { Bot } from "./bot.ts";
 import { config, ROOT } from "./config.ts";
+import { attachMultiplayer } from "./multiplayer/attach.ts";
 import { attachRealtime } from "./platform/realtime.ts";
 import { listModules } from "./platform/registry.ts";
 import { registerPlayRoutes } from "./platform/routes.ts";
@@ -42,6 +43,11 @@ export async function buildApp(bot: Bot, servers: ProcessManager) {
     }
   }
   attachRealtime(app);
+  await attachMultiplayer(app);
+  const stageDir = resolve(ROOT, "dist/stage");
+  if (existsSync(stageDir)) {
+    await app.register(fastifyStatic, { root: stageDir, prefix: "/play/stage/", decorateReply: false });
+  }
 
   // Serve the built dashboard. Unknown non-API paths get index.html so client-side routes work.
   const hasBuild = existsSync(join(config.distDir, "index.html"));

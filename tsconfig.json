@@ -29,6 +29,7 @@
     "test",
     "scripts",
     "vite.config.ts",
+    "vite.stage.config.ts",
     "vitest.config.ts"
   ]
 }

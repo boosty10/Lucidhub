@@ -9,7 +9,7 @@ import { config, ROOT } from "../config.ts";
 import { broadcast, fieldMembers, startRoster } from "./lobby.ts";
 import { getModule } from "./registry.ts";
 import { isStaff, roleOf } from "./roles.ts";
-import { avatarUrl, getCosmetics, getGameSettings, getPlayUser, sanitizeName, writeAudit, type AuditActor, type PlayUser } from "./store.ts";
+import { avatarUrl, getCosmetics, getGameSettings, getPlayUser, sanitizeName, uniqueLabel, writeAudit, type AuditActor, type PlayUser } from "./store.ts";
 import type { RunPlayer, SettingValues } from "./types.ts";
 
 const COLORS = ["sunshine", "apricot", "coral", "cherry", "mint", "seafoam", "sky", "blueberry", "lavender", "grape", "blush", "cocoa", "ink", "snow"];
@@ -465,10 +465,9 @@ export function startRoom(gameId: string, host: PlayUser, code: string) {
   botsNeeded = Math.max(0, Math.min(room.seats - humans.length, botsNeeded));
   const players = [...humans, ...Array.from({ length: botsNeeded }, (_, index) => botPlayer(index, room.skill))];
   const unique = new Map<string, RunPlayer>();
+  const used = new Set<string>();
   for (const player of players) {
-    let name = player.raceName;
-    let n = 2;
-    while ([...unique.values()].some((other) => other.raceName.toLowerCase() === name.toLowerCase())) name = `${player.displayName} ${n++}`.slice(0, 24);
+    const name = uniqueLabel(player.raceName || player.displayName, used);
     unique.set(player.id, { ...player, raceName: name });
   }
   const roster = [...unique.values()];

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Connect Four — JFLO</title>
+  <link rel="stylesheet" href="/platform/theme.css">
+  <link rel="stylesheet" href="/platform/play.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="top" id="header"></header>
+    <p class="meta">BETA</p>
+    <h1>Connect <em>Four</em></h1>
+    <p class="muted">A 3D table for two players. Anyone signed in can watch with the room code. This game stays off the public list until the beta flag comes off.</p>
+    <p><button class="primary" id="create" type="button">Open a table</button></p>
+    <form id="join" class="actions">
+      <input id="code" maxlength="16" placeholder="Room code" autocomplete="off">
+      <button class="secondary" type="submit">Join or watch</button>
+    </form>
+    <p class="muted" id="note"></p>
+  </div>
+  <script type="module">
+    import { api, header, bindLogout, context } from "/platform/hub-ui.js";
+    const ctx = await context();
+    const base = "/api/play/" + ctx.game.id;
+    const me = await (await api(base + "/me")).json();
+    document.getElementById("header").innerHTML = header(me, "duck", ctx);
+    bindLogout();
+    const note = document.getElementById("note");
+    document.getElementById("create").onclick = async () => {
+      note.textContent = "";
+      const res = await api(base + "/rooms", { method: "POST", body: JSON.stringify({ kind: "private", seats: 2, botCount: 0, fillBots: false }) });
+      const data = await res.json();
+      if (!res.ok) { note.textContent = data.error || "Could not open a table."; return; }
+      location.href = ctx.prefix + "/lobby?code=" + encodeURIComponent(data.room.code);
+    };
+    document.getElementById("join").onsubmit = async (event) => {
+      event.preventDefault();
+      const code = document.getElementById("code").value.trim().toUpperCase();
+      if (!code) return;
+      const view = await api(base + "/rooms/" + encodeURIComponent(code));
+      const room = await view.json();
+      if (!view.ok) { note.textContent = "No table with that code."; return; }
+      if (room.status === "running" && room.runId) {
+        location.href = ctx.prefix + "/run/" + room.runId + "?code=" + encodeURIComponent(room.code);
+        return;
+      }
+      const joined = await api(base + "/rooms/join", { method: "POST", body: JSON.stringify({ code }) });
+      const body = await joined.json();
+      if (!joined.ok) { note.textContent = body.error || "That table is not open."; return; }
+      location.href = ctx.prefix + "/lobby?code=" + encodeURIComponent(code);
+    };
+  </script>
+</body>
+</html>

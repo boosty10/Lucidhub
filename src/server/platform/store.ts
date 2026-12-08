@@ -209,6 +209,21 @@ export function sanitizeName(name: unknown, fallback: string): string {
   return clean || fallback;
 }
 
+/** A display label that is unique in `used`. The suffix is kept inside the 24-character cap, so a full-length name cannot spin forever. */
+export function uniqueLabel(base: string, used: Set<string>, max = 24) {
+  const root = (base || "Player").slice(0, max);
+  let name = root;
+  let n = 2;
+  while (used.has(name.toLowerCase())) {
+    const suffix = ` ${n++}`;
+    const stem = root.slice(0, Math.max(1, max - suffix.length));
+    name = `${stem}${suffix}`.slice(0, max);
+    if (n > max * 4) break;
+  }
+  used.add(name.toLowerCase());
+  return name;
+}
+
 export function getPlayUser(discordId: string): PlayUser | null {
   const row = userById.get(discordId) as UserSql | undefined;
   return row ? toUser(row) : null;

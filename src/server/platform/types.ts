@@ -24,6 +24,13 @@ export interface GameManifest {
   maxPlayers: number;
   /** Hidden from the public games list until this is removed. */
   skeleton?: boolean;
+  /**
+   * Playable, but not listed for everyone. Staff still see it on the hub.
+   * A direct link works for any signed-in player, so a table can be shared.
+   */
+  beta?: boolean;
+  /** The match result is written by the server. A browser cannot POST a champion. */
+  serverResults?: boolean;
   /** Player-facing URL prefix. Defaults to `/play/<id>`. Duck Race uses `/ducks`. */
   path?: string;
   homeLabel?: string;
